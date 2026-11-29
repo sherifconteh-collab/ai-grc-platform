@@ -40,7 +40,7 @@ const ROUTING_STRATEGY = {
     { provider: 'gemini', model: 'gemini-3.5-flash' },
     { provider: 'claude', model: 'claude-haiku-5-5' },
     { provider: 'openai', model: 'gpt-5.4-mini' },
-    { provider: 'grok', model: 'grok-4.1-fast' },
+    { provider: 'grok', model: 'grok-4.3' },
     { provider: 'groq', model: 'openai/gpt-oss-120b' }
   ],
   simple: [

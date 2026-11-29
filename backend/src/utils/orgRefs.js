@@ -15,7 +15,9 @@ const { isUuid } = require('../middleware/validate');
 const ORG_TABLES = Object.freeze({
   vulnerability_findings: 'vulnerability_findings',
   risk_treatments: 'risk_treatments',
-  environments: 'environments'
+  environments: 'environments',
+  risks: 'risks',
+  evidence: 'evidence'
 });
 
 /** True for an empty value (nothing to check) or an active user of the organization. */
