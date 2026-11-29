@@ -778,7 +778,7 @@ router.get('/cmdb-assets/:assetId/vendors', requirePermission('tprm.read'), asyn
 // Sends the questionnaire to the vendor by email and records sent_at + access token
 router.post('/questionnaires/:id/send', requirePermission('tprm.write'), async (req, res) => {
   const { randomBytes } = require('crypto');
-  const { sendNotificationEmail } = require('../services/emailService');
+  const { sendNotificationEmail, escapeHtml } = require('../services/emailService');
   try {
     const orgId = req.user.organization_id;
     const { id } = req.params;
@@ -817,27 +817,34 @@ router.post('/questionnaires/:id/send', requirePermission('tprm.write'), async (
 
     // Build question list for the email body
     const questions = Array.isArray(q.questions) ? q.questions : [];
+    // The email layer escapes `message` as plain text. This message is markup,
+    // so it is passed as `messageHtml` and every interpolated value is escaped
+    // here, once, at the point it is inserted.
     const questionListHtml = questions.map((question, i) => {
-      const qObj = typeof question === 'object' ? question : {};
-      return `<li style="margin-bottom:8px"><strong>Q${i + 1}${qObj.category ? ` (${qObj.category})` : ''}:</strong> ${qObj.question || question}</li>`;
+      const qObj = question && typeof question === 'object' ? question : {};
+      const text = qObj.question || (typeof question === 'string' ? question : '');
+      return `<li style="margin-bottom:8px"><strong>Q${i + 1}${qObj.category ? ` (${escapeHtml(qObj.category)})` : ''}:</strong> ${escapeHtml(text)}</li>`;
     }).join('');
 
     const dueDateHtml = q.due_date
-      ? `<p style="color:#374151"><strong>Due by:</strong> ${new Date(q.due_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>`
+      ? `<p style="color:#374151"><strong>Due by:</strong> ${escapeHtml(new Date(q.due_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }))}</p>`
       : '';
+    const safeRespondLink = escapeHtml(respondLink);
+    const questionCountText = `${questions.length} question${questions.length !== 1 ? 's' : ''}`;
 
     // Send the email
     const emailBody = {
       title: `Security Questionnaire: ${q.title}`,
-      message: `
-        <p>${q.org_name} has sent you a security questionnaire as part of their third-party risk management process.</p>
-        ${q.description ? `<p><em>${q.description}</em></p>` : ''}
+      message: `${q.org_name} has sent you a security questionnaire (${q.title}, ${questionCountText}) as part of their third-party risk management process. Open it here: ${respondLink}`,
+      messageHtml: `
+        <p>${escapeHtml(q.org_name)} has sent you a security questionnaire as part of their third-party risk management process.</p>
+        ${q.description ? `<p><em>${escapeHtml(q.description)}</em></p>` : ''}
         ${dueDateHtml}
-        <p><strong>Questionnaire: ${q.title}</strong></p>
-        <p>This questionnaire contains ${questions.length} question${questions.length !== 1 ? 's' : ''} covering your organisation's security posture.</p>
+        <p><strong>Questionnaire: ${escapeHtml(q.title)}</strong></p>
+        <p>This questionnaire contains ${questionCountText} covering your organization's security posture.</p>
         ${questionListHtml ? `<ul style="margin-top:12px">${questionListHtml}</ul>` : ''}
-        <p style="margin-top:16px"><a href="${respondLink}" style="background:#7c3aed;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block">Open &amp; Complete Questionnaire →</a></p>
-        <p style="color:#9ca3af;font-size:12px;margin-top:16px">If the button above doesn't work, copy and paste this link into your browser:<br/>${respondLink}</p>
+        <p style="margin-top:16px"><a href="${safeRespondLink}" style="background:#7c3aed;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block">Open &amp; Complete Questionnaire →</a></p>
+        <p style="color:#9ca3af;font-size:12px;margin-top:16px">If the button above doesn't work, copy and paste this link into your browser:<br/>${safeRespondLink}</p>
       `,
       link: null
     };

@@ -31,6 +31,18 @@ const VALID_STATUSES = [
   'identified', 'assessed', 'treatment_planned', 'treated', 'accepted',
   'monitoring', 'closed'
 ];
+// 'accepted' is set only by POST /:id/accept, which records who accepted the
+// risk, when, and why. The generic create/update routes must not set it, or
+// an acceptance could be recorded with no rationale and no accepted_by.
+// 'closed' is different: there is no dedicated close endpoint, and PUT is
+// the close path (it stamps closed_at and takes a closure_rationale).
+function acceptedStatusError(status) {
+  if (status === 'accepted') {
+    return 'A risk becomes accepted through POST /risks/:id/accept with a rationale, not by setting status to accepted';
+  }
+  return null;
+}
+
 const VALID_STRATEGIES = ['avoid', 'mitigate', 'transfer', 'accept'];
 const VALID_TREATMENT_STATUSES = ['planned', 'in_progress', 'completed', 'cancelled', 'overdue'];
 const VALID_REVIEW_OUTCOMES = ['unchanged', 'reassessed', 'escalated', 'de_escalated', 'closed'];
@@ -383,6 +395,10 @@ router.post('/', requirePermission('risks.write'), async (req, res) => {
     if (status && !VALID_STATUSES.includes(status)) {
       return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(', ')}` });
     }
+    const createAcceptedError = acceptedStatusError(status);
+    if (createAcceptedError) {
+      return res.status(400).json({ error: createAcceptedError });
+    }
     if (treatmentStrategy && !VALID_STRATEGIES.includes(treatmentStrategy)) {
       return res.status(400).json({ error: `treatmentStrategy must be one of: ${VALID_STRATEGIES.join(', ')}` });
     }
@@ -488,6 +504,10 @@ router.put('/:id', requirePermission('risks.write'), async (req, res) => {
     }
     if (status && !VALID_STATUSES.includes(status)) {
       return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(', ')}` });
+    }
+    const updateAcceptedError = acceptedStatusError(status);
+    if (updateAcceptedError) {
+      return res.status(400).json({ error: updateAcceptedError });
     }
     if (treatmentStrategy && !VALID_STRATEGIES.includes(treatmentStrategy)) {
       return res.status(400).json({ error: `treatmentStrategy must be one of: ${VALID_STRATEGIES.join(', ')}` });
