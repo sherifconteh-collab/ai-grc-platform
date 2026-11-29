@@ -190,7 +190,8 @@ function initializeWebSocket(httpServer) {
       if (decoded.type === 'refresh') {
         return next(new Error('Authentication failed'));
       }
-      // Same rule as authenticate(): a declared token type must be 'access'.
+      // Defense in depth: no token minted here sets `typ` today, so this passes
+      // when it is absent, but a token that declares another type is refused.
       if (decoded.typ !== undefined && decoded.typ !== 'access') {
         return next(new Error('Authentication failed'));
       }

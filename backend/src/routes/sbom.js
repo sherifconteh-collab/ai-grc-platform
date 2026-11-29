@@ -389,7 +389,8 @@ router.get('/:id/export', requirePermission('assets.read'), async (req, res) => 
       });
     }
 
-    const baseName = (sbom.file_name || 'sbom').replace(/\.[^.]+$/, '');
+    // file_name is the uploader's original name; keep only header-safe characters.
+    const baseName = (sbom.file_name || 'sbom').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]/g, '_') || 'sbom';
     res.setHeader('Content-Type', 'application/vnd.cyclonedx+json');
     res.setHeader('Content-Disposition', `attachment; filename="${baseName}-cyclonedx.json"`);
     res.send(JSON.stringify(sbom.sbom_data, null, 2));

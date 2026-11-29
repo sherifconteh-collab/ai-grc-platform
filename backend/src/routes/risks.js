@@ -505,9 +505,16 @@ router.put('/:id', requirePermission('risks.write'), async (req, res) => {
     if (status && !VALID_STATUSES.includes(status)) {
       return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(', ')}` });
     }
-    const updateAcceptedError = acceptedStatusError(status);
-    if (updateAcceptedError) {
-      return res.status(400).json({ error: updateAcceptedError });
+    if (status === 'accepted') {
+      // PUT is a full-object update, so an already accepted risk legitimately sends
+      // status 'accepted' back. Only a move INTO accepted must go through /:id/accept.
+      const current = await pool.query(
+        'SELECT status FROM risks WHERE id = $1 AND organization_id = $2',
+        [req.params.id, req.user.organization_id]
+      );
+      if (current.rows.length > 0 && current.rows[0].status !== 'accepted') {
+        return res.status(400).json({ error: acceptedStatusError(status) });
+      }
     }
     if (treatmentStrategy && !VALID_STRATEGIES.includes(treatmentStrategy)) {
       return res.status(400).json({ error: `treatmentStrategy must be one of: ${VALID_STRATEGIES.join(', ')}` });
