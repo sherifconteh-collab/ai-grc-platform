@@ -243,7 +243,12 @@ async function sendNotificationEmail(user, notification, orgId = null) {
   const fromEmail = orgId ? await _getFromEmailForOrg(orgId) : await _getFromEmail();
   const name = escapeHtml(user.full_name || user.email);
   const safeTitle = escapeHtml(notification.title);
-  const safeMessage = escapeHtml(notification.message);
+  // `messageHtml` is markup the calling code built itself, with every
+  // interpolated value already passed through escapeHtml. Anything that only
+  // supplies `message` is escaped as plain text.
+  const safeMessage = typeof notification.messageHtml === 'string'
+    ? notification.messageHtml
+    : escapeHtml(notification.message);
   const linkHtml = notification.link && safeLinkUrl(notification.link)
     ? `<p><a href="${escapeHtml(safeLinkUrl(notification.link))}" style="color:#7c3aed">View in ControlWeave →</a></p>`
     : '';
@@ -506,6 +511,7 @@ async function sendSalesFollowUpEmail({
 }
 
 module.exports = {
+  escapeHtml,
   sendNotificationEmail,
   sendPasswordResetEmail,
   sendDemoAccountDeliveryEmail,

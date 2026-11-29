@@ -26,7 +26,6 @@ function redactSensitive(value, depth = 0) {
   return out;
 }
 
-
 /**
  * Create an audit log middleware for a specific event type
  * 
@@ -78,7 +77,7 @@ function auditLog(eventType, options = {}) {
             method: req.method,
             path: req.path,
             params: req.params,
-            body: req.body,
+            body: redactSensitive(req.body),
             statusCode
           },
           ipAddress: extractIpFromRequest(req),

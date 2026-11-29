@@ -1,5 +1,6 @@
 // @tier: enterprise
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const pool = require('../config/database');
 const { authenticate, requireTier, requirePermission } = require('../middleware/auth');
@@ -48,6 +49,9 @@ const PROHIBITED_LICENSES = new Set(['GPL-3.0', 'AGPL-3.0']);
 const REVIEW_LICENSES = new Set(['LGPL-2.1', 'MPL-2.0']);
 const SEVERITY_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
 
+// IP-based bound ahead of authenticate (same pattern as roles.js and serviceAccounts.js), so every
+// handler in this router is covered by a recognized rate limiter before any JWT or database work.
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
 router.use(authenticate);
 router.use(requireProEdition('sbom')); // Edition check BEFORE tier check
 router.use(requireTier('enterprise'));
@@ -351,6 +355,48 @@ router.get('/', requirePermission('assets.read'), async (req, res) => {
   } catch (error) {
     console.error('SBOM list error:', error);
     res.status(500).json({ success: false, error: 'Failed to fetch SBOM records' });
+  }
+});
+
+// GET /api/v1/sbom/:id/export -- CycloneDX export. sbom_data stores the
+// original parsed document verbatim (see the /upload handler below), so a
+// CycloneDX-format SBOM is exported byte-faithful. Non-CycloneDX formats
+// (SPDX, SWID) are not converted -- format conversion is out of scope here,
+// and silently reformatting a document as if it were CycloneDX would be
+// incorrect, not just incomplete.
+router.get('/:id/export', requirePermission('assets.read'), async (req, res) => {
+  try {
+    const orgId = req.user.organization_id;
+    const sbomId = req.params.id;
+
+    const result = await pool.query(
+      `SELECT sbom_format, spec_version, file_name, sbom_data
+         FROM sboms
+        WHERE organization_id = $1 AND id = $2
+        LIMIT 1`,
+      [orgId, sbomId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'SBOM record not found' });
+    }
+
+    const sbom = result.rows[0];
+    if (sbom.sbom_format !== 'CycloneDX') {
+      return res.status(409).json({
+        success: false,
+        error: `This SBOM was ingested as ${sbom.sbom_format}. CycloneDX export is only available for SBOMs uploaded in CycloneDX format.`
+      });
+    }
+
+    // file_name is the uploader's original name; keep only header-safe characters.
+    const baseName = (sbom.file_name || 'sbom').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]/g, '_') || 'sbom';
+    res.setHeader('Content-Type', 'application/vnd.cyclonedx+json');
+    res.setHeader('Content-Disposition', `attachment; filename="${baseName}-cyclonedx.json"`);
+    res.send(JSON.stringify(sbom.sbom_data, null, 2));
+  } catch (error) {
+    console.error('SBOM export error:', error);
+    res.status(500).json({ success: false, error: 'Failed to export SBOM' });
   }
 });
 

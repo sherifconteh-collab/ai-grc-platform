@@ -107,7 +107,7 @@ describe('POST /:id/generate-token', () => {
     mockDb({ serviceAccount, ownerInOrg: false });
     const res = makeRes();
     await invokeRoute(router, 'post', '/:id/generate-token', makeReq({
-      user: caller(['service_accounts.write', 'users.manage']),
+      user: caller(['service_accounts.write', '*']),
       params: { id: SA_ID }
     }), res);
 
@@ -132,11 +132,23 @@ describe('POST /:id/generate-token', () => {
     }));
   });
 
-  it('lets a user manager issue a token for another owner in the organization', async () => {
+  it('refuses a user manager who is not an administrator', async () => {
     mockDb({ serviceAccount });
     const res = makeRes();
     await invokeRoute(router, 'post', '/:id/generate-token', makeReq({
       user: caller(['service_accounts.write', 'users.manage']),
+      params: { id: SA_ID }
+    }), res);
+
+    expect(res.statusCode).toBe(403);
+    expect(res._json.data).toBeUndefined();
+  });
+
+  it('lets an administrator issue a token for another owner in the organization', async () => {
+    mockDb({ serviceAccount });
+    const res = makeRes();
+    await invokeRoute(router, 'post', '/:id/generate-token', makeReq({
+      user: caller(['service_accounts.write', '*']),
       params: { id: SA_ID }
     }), res);
 

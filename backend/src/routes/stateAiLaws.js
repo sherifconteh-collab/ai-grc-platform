@@ -1,9 +1,11 @@
-// @tier: govcloud
+// @tier: community
 /**
- * State AI Laws — dedicated API routes (Gov Cloud & Advisory tier)
+ * State AI Laws — dedicated API routes
  *
  * Provides structured, searchable access to all US state AI governance law
- * controls that live under the `state_ai_governance` framework.
+ * controls that live under the `state_ai_governance` framework. Core GRC
+ * content per .claude/rules/tier-system.md — free for every authenticated
+ * user, same as every other framework.
  *
  * Base path: /api/v1/state-ai-laws
  */
@@ -11,7 +13,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { authenticate, requireTier, requirePermission } = require('../middleware/auth');
+const { authenticate, requirePermission } = require('../middleware/auth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
 const stateAiLawsRateLimiter = createRateLimiter({
@@ -21,9 +23,7 @@ const stateAiLawsRateLimiter = createRateLimiter({
   keyGenerator: (req) => `org:${req.user?.organization_id || req.ip}`
 });
 
-// All endpoints require authentication and govcloud tier
 router.use(authenticate);
-router.use(requireTier('govcloud'));
 
 // Jurisdiction metadata — single source of truth for UI and API consumers
 const JURISDICTIONS = [

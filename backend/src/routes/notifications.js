@@ -4,7 +4,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { authenticate, requirePermission } = require('../middleware/auth');
+const { authenticate, requirePermission, isPlatformOwner } = require('../middleware/auth');
 const { validateBody, requireFields } = require('../middleware/validate');
 const { notificationNew, notificationRead, notificationReadAll } = require('../services/realtimeEventService');
 const { createRateLimiter } = require('../middleware/rateLimit');
@@ -108,6 +108,18 @@ router.post('/', requirePermission('notifications.write'), validateBody((body) =
 }), async (req, res) => {
   try {
     const { type, title, message, userId } = req.body;
+
+    // Org-wide broadcasts (no userId) reach every user in the organization,
+    // so only admins may send them (#929 remainder; the route comment says
+    // "admin only" but the guard above is only notifications.write, which
+    // the default user role holds). Targeted notifications to one user in
+    // the caller's org stay available to notifications.write holders.
+    if (!userId) {
+      const isAdmin = req.user?.role === 'admin' || (req.user?.permissions || []).includes('*') || isPlatformOwner(req);
+      if (!isAdmin) {
+        return res.status(403).json({ success: false, error: 'Only admins can broadcast a notification to the whole organization' });
+      }
+    }
 
     // The web app navigates to this value, so only an in-app relative path is stored.
     let link = null;

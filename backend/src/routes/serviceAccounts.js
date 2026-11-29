@@ -22,7 +22,7 @@ router.use(requireTier('professional'));
 
 // A service account token authenticates as the account's owner, so the owner
 // must be an active user of the caller's own organization, and only the owner
-// or a user manager may mint a token that carries the owner's identity.
+// or an administrator ('*' holder) may mint a token that carries the owner's identity.
 async function isActiveOrgUser(orgId, userId) {
   const { rows } = await pool.query(
     'SELECT 1 FROM users WHERE id = $1 AND organization_id = $2 AND is_active = true',
@@ -41,7 +41,7 @@ function scopeErrors(body) {
 
 function canActAsOwner(req, ownerId) {
   const permissions = req.user.permissions || [];
-  return req.user.id === ownerId || permissions.includes('*') || permissions.includes('users.manage');
+  return req.user.id === ownerId || permissions.includes('*');
 }
 
 /**
@@ -497,7 +497,7 @@ router.post('/:id/generate-token', requirePermission('service_accounts.write'), 
     }
 
     if (!canActAsOwner(req, sa.owner_id)) {
-      return res.status(403).json({ success: false, error: 'Only the service account owner or a user manager can generate its token' });
+      return res.status(403).json({ success: false, error: 'Only the service account owner or an administrator can generate its token' });
     }
     if (!(await isActiveOrgUser(orgId, sa.owner_id))) {
       return res.status(400).json({ success: false, error: 'Service account owner must be an active user in your organization' });

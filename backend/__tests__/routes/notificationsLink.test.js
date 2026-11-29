@@ -5,7 +5,8 @@ process.env.NODE_ENV = 'test';
 jest.mock('../../src/config/database', () => ({ query: jest.fn() }));
 jest.mock('../../src/middleware/auth', () => ({
   authenticate: (req, res, next) => next(),
-  requirePermission: () => (req, res, next) => next()
+  requirePermission: () => (req, res, next) => next(),
+  isPlatformOwner: () => false
 }));
 jest.mock('../../src/middleware/rateLimit', () => ({ createRateLimiter: () => (req, res, next) => next() }));
 jest.mock('../../src/services/realtimeEventService', () => ({
@@ -18,7 +19,7 @@ const pool = require('../../src/config/database');
 const router = require('../../src/routes/notifications');
 const { invokeRoute, makeReq, makeRes } = require('./_testUtils');
 
-const caller = { id: 'u1', organization_id: 'org-1', permissions: ['notifications.write'] };
+const caller = { id: 'u1', organization_id: 'org-1', permissions: ['notifications.write', '*'] };
 const base = { type: 'system', title: 'Hello', message: 'World' };
 
 const post = async (body) => {
