@@ -40,7 +40,7 @@
     "typescript": "~6.0.3"
   },
   "overrides": {
-    "minimatch": "^10.2.3",
+    "minimatch": "^11.0.3",
     "socket.io-parser": ">=4.2.7",
     "follow-redirects": "^1.16.0",
     "postcss": ">=8.5.23",

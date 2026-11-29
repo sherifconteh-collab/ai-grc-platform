@@ -83,7 +83,7 @@ The resulting installer is in `electron/dist/`.
 
 ---
 
-<!-- LAST_UPDATED: 2026-10-25 | PR #437: chore(desktop)(deps): Bump the npm-electron-monthly group in /electron with 3 updates -->
+<!-- LAST_UPDATED: 2026-11-29 | PR #449: chore(deps): clear npm audit findings in backend, frontend and electron -->
 
 ## 🎯 What is This?
 
