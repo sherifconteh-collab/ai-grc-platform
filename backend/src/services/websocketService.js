@@ -190,6 +190,10 @@ function initializeWebSocket(httpServer) {
       if (decoded.type === 'refresh') {
         return next(new Error('Authentication failed'));
       }
+      // Same rule as authenticate(): a declared token type must be 'access'.
+      if (decoded.typ !== undefined && decoded.typ !== 'access') {
+        return next(new Error('Authentication failed'));
+      }
 
       // Service account tokens are revocable and scoped by authenticate(), which
       // sockets do not run; they are for REST/MCP only.

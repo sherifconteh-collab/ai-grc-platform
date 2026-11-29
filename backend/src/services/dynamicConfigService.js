@@ -30,13 +30,13 @@ async function getDomainConfig(organizationId, domain) {
   return merged;
 }
 
-async function getConfigValue(organizationId, domain, key, fallback = null) {
+async function getConfigValue(organizationId, domain, key, fallback = null, executor = pool) {
   const safeDomain = toSafeDomain(domain);
   const safeKey = toSafeKey(key);
   if (!safeDomain || !safeKey) return fallback;
 
   const orgResult = organizationId
-    ? await pool.query(
+    ? await executor.query(
       `SELECT config_value
        FROM dynamic_config_entries
        WHERE organization_id = $1
@@ -52,7 +52,7 @@ async function getConfigValue(organizationId, domain, key, fallback = null) {
     return orgResult.rows[0].config_value;
   }
 
-  const globalResult = await pool.query(
+  const globalResult = await executor.query(
     `SELECT config_value
      FROM dynamic_config_entries
      WHERE organization_id IS NULL

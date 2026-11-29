@@ -1,15 +1,14 @@
-// @tier: govcloud
+// @tier: community
 /**
- * International AI Laws — dedicated API routes (Gov Cloud & Advisory tier)
+ * International AI Laws — dedicated API routes
  *
  * Provides structured, searchable access to international AI governance, privacy,
  * and policy controls under the `international_ai_governance` framework covering
  * EU, UK, Canada proposal tracking, Brazil, Singapore, Japan, South Korea,
  * China, Australia, and India.
  *
- * This pack is available to Gov Cloud & Advisory organizations that need
- * cross-border AI regulatory tracking alongside broader regulated-environment
- * support.
+ * Core GRC content per .claude/rules/tier-system.md — free for every
+ * authenticated user, same as every other framework.
  *
  * Base path: /api/v1/international-ai-laws
  */
@@ -17,7 +16,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { authenticate, requireTier, requirePermission } = require('../middleware/auth');
+const { authenticate, requirePermission } = require('../middleware/auth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
 const intlAiLawsRateLimiter = createRateLimiter({
@@ -27,9 +26,7 @@ const intlAiLawsRateLimiter = createRateLimiter({
   keyGenerator: (req) => `org:${req.user?.organization_id || req.ip}`
 });
 
-// All endpoints require authentication and Gov Cloud & Advisory tier
 router.use(authenticate);
-router.use(requireTier('govcloud'));
 
 // Jurisdiction metadata — single source of truth for UI and API consumers
 const JURISDICTIONS = [

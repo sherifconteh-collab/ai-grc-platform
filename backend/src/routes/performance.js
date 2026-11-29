@@ -4,7 +4,10 @@
  * Provides endpoints for monitoring application performance on Railway
  * 
  * Security:
- * - All endpoints require admin permission
+ * - Deployment-wide metrics (every tenant's traffic, database size, slow
+ *   query previews), so only platform owners may read them. Previously the
+ *   router checked requireAdmin without authenticate, so req.user was never
+ *   set and every request was refused.
  * - Protected by application-wide API rate limiter (configured in server.js)
  */
 
@@ -12,20 +15,22 @@ const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const pool = require('../config/database');
-const { requireAdmin } = require('../middleware/auth');
+const { authenticate, requirePlatformOwner } = require('../middleware/auth');
 const { getPerformanceStats, getRecentRequests } = require('../middleware/performanceMonitoring');
 
 // This router had no router-level rate limit of its own — only the app-wide
 // limiter mounted in server.js. Add an explicit, router-scoped limit as a
 // second layer of defense on these DB-querying admin endpoints.
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
+router.use(authenticate);
+router.use(requirePlatformOwner);
 
 /**
  * GET /api/v1/performance/stats
  * Get current performance statistics
  * Requires admin permission
  */
-router.get('/stats', requireAdmin, async (req, res) => {
+router.get('/stats', async (req, res) => {
   try {
     const stats = getPerformanceStats();
     
@@ -69,7 +74,7 @@ router.get('/stats', requireAdmin, async (req, res) => {
  * Get recent request history
  * Requires admin permission
  */
-router.get('/requests', requireAdmin, async (req, res) => {
+router.get('/requests', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 50;
     const requests = getRecentRequests(Math.min(limit, 500));
@@ -95,7 +100,7 @@ router.get('/requests', requireAdmin, async (req, res) => {
  * Get database performance metrics
  * Requires admin permission
  */
-router.get('/database', requireAdmin, async (req, res) => {
+router.get('/database', async (req, res) => {
   try {
     const metrics = {};
 
@@ -196,7 +201,7 @@ router.get('/database', requireAdmin, async (req, res) => {
  * Get system resource metrics
  * Requires admin permission
  */
-router.get('/system', requireAdmin, (req, res) => {
+router.get('/system', (req, res) => {
   try {
     const memory = process.memoryUsage();
     const cpuUsage = process.cpuUsage();

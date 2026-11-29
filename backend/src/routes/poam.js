@@ -42,6 +42,33 @@ const ALLOWED_PRIORITY = ['low', 'medium', 'high', 'critical'];
 const ALLOWED_SOURCE_TYPE = ['manual', 'vulnerability', 'control', 'audit_finding', 'assessment', 'risk'];
 const ALLOWED_REVIEW_OUTCOMES = ['approved', 'rejected', 'changes_requested'];
 
+// States that mean "an auditor looked at this". They are reachable only through
+// POST /:id/submit-for-review and POST /:id/review (which apply requireSod and
+// write the approval request). The generic create and update routes must not
+// set them, or the separation of duties on the review route is bypassable.
+const REVIEW_FLOW_STATUSES = ['pending_auditor_review', 'auditor_approved', 'auditor_rejected'];
+
+// Returns { status, error } when the generic create/update route may not move an
+// item into `nextStatus`, or null. An unchanged status is always allowed so a
+// client can resend a full object. Accepting a risk needs the same permission
+// as the auditor review route; there is no dedicated risk-acceptance endpoint.
+function rejectGenericStatusChange(req, currentStatus, nextStatus) {
+  if (nextStatus === currentStatus) return null;
+  if (REVIEW_FLOW_STATUSES.includes(nextStatus)) {
+    return {
+      status: 400,
+      error: `status "${nextStatus}" is set only by submit-for-review and the auditor review endpoint`
+    };
+  }
+  if (nextStatus === 'risk_accepted') {
+    const held = (req.user && req.user.permissions) || [];
+    if (!held.includes('*') && !held.includes('audit.write')) {
+      return { status: 403, error: 'Accepting risk on a POA&M item requires the audit.write permission' };
+    }
+  }
+  return null;
+}
+
 function parseDate(value) {
   if (!value) return null;
   const dt = new Date(value);
@@ -636,6 +663,10 @@ router.post('/', requirePermission('controls.write'), async (req, res) => {
     if (!ALLOWED_STATUS.includes(String(status))) {
       return res.status(400).json({ success: false, error: `status must be one of: ${ALLOWED_STATUS.join(', ')}` });
     }
+    const createStatusError = rejectGenericStatusChange(req, null, String(status));
+    if (createStatusError) {
+      return res.status(createStatusError.status).json({ success: false, error: createStatusError.error });
+    }
     if (!ALLOWED_PRIORITY.includes(String(priority))) {
       return res.status(400).json({ success: false, error: `priority must be one of: ${ALLOWED_PRIORITY.join(', ')}` });
     }
@@ -938,6 +969,10 @@ router.patch('/:id', requirePermission('controls.write'), async (req, res) => {
     const nextPriority = patch.priority !== undefined ? String(patch.priority) : existing.priority;
     if (!ALLOWED_STATUS.includes(nextStatus)) {
       return res.status(400).json({ success: false, error: `status must be one of: ${ALLOWED_STATUS.join(', ')}` });
+    }
+    const statusError = rejectGenericStatusChange(req, existing.status, nextStatus);
+    if (statusError) {
+      return res.status(statusError.status).json({ success: false, error: statusError.error });
     }
     if (!ALLOWED_PRIORITY.includes(nextPriority)) {
       return res.status(400).json({ success: false, error: `priority must be one of: ${ALLOWED_PRIORITY.join(', ')}` });

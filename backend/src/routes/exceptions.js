@@ -6,10 +6,14 @@ const auditService = require('../services/auditService');
 const { authenticate, requirePermission } = require('../middleware/auth');
 const { enqueueWebhookEvent } = require('../services/webhookService');
 const { ensureOrgUser } = require('../utils/orgRefs');
+const { requireSod } = require('../middleware/sod');
 
 router.use(authenticate);
 
 const VALID_STATUS = ['pending', 'active', 'expired', 'revoked'];
+// `active` is set by POST /:id/approve (separation of duties applies) and
+// `revoked` by POST /:id/revoke; the generic PATCH cannot move an exception into them.
+const ENDPOINT_ONLY_STATUS = { active: 'POST /exceptions/:id/approve', revoked: 'POST /exceptions/:id/revoke' };
 
 async function emitExceptionEvent(organizationId, eventType, payload) {
   await enqueueWebhookEvent({
@@ -146,6 +150,12 @@ router.patch('/:id', requirePermission('controls.write'), async (req, res) => {
     if (existing.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Control exception not found' });
     }
+    if (status && status !== existing.rows[0].status && ENDPOINT_ONLY_STATUS[String(status)]) {
+      return res.status(400).json({
+        success: false,
+        error: `An exception becomes ${status} through ${ENDPOINT_ONLY_STATUS[String(status)]}, not a status edit`
+      });
+    }
 
     const update = await pool.query(
       `UPDATE control_exceptions
@@ -198,25 +208,48 @@ router.post('/:id/approve', requirePermission('controls.write'), async (req, res
     const orgId = req.user.organization_id;
     const id = req.params.id;
 
+    const current = await pool.query(
+      `SELECT id, status, created_by
+       FROM control_exceptions
+       WHERE organization_id = $1 AND id = $2
+       LIMIT 1`,
+      [orgId, id]
+    );
+    if (current.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Control exception not found' });
+    }
+    if (current.rows[0].status !== 'pending') {
+      return res.status(409).json({ success: false, error: `Only a pending exception can be approved (it is ${current.rows[0].status})` });
+    }
+    // SOD: whoever requested the exception cannot approve it (administrators
+    // may; the override is recorded in the audit entry below).
+    const sodError = requireSod(current.rows[0].created_by, req.user.id, 'requester', 'approver', req.user.permissions || []);
+    if (sodError) {
+      return res.status(403).json({ success: false, error: sodError });
+    }
+
     const update = await pool.query(
       `UPDATE control_exceptions
        SET status = 'active',
            approved_by = $3,
            approved_at = NOW(),
            updated_at = NOW()
-       WHERE organization_id = $1 AND id = $2
+       WHERE organization_id = $1 AND id = $2 AND status = 'pending'
        RETURNING *`,
       [orgId, id, req.user.id]
     );
     if (update.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Control exception not found' });
+      return res.status(409).json({ success: false, error: 'The exception changed state while it was being approved' });
     }
 
     await auditService.logFromRequest(req, {
       eventType: 'control_exception_approved',
       resourceType: 'control_exception',
       resourceId: id,
-      details: { status: 'active' }
+      details: {
+        status: 'active',
+        sod_override: String(current.rows[0].created_by) === String(req.user.id)
+      }
     });
 
     await emitExceptionEvent(orgId, 'exception.approved', { id, status: 'active' });
