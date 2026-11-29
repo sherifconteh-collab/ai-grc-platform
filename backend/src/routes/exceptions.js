@@ -1,5 +1,6 @@
 // @tier: community
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const pool = require('../config/database');
 const auditService = require('../services/auditService');
@@ -8,6 +9,9 @@ const { enqueueWebhookEvent } = require('../services/webhookService');
 const { ensureOrgUser } = require('../utils/orgRefs');
 const { requireSod } = require('../middleware/sod');
 
+// IP-based bound ahead of authenticate (same pattern as roles.js and serviceAccounts.js), so the
+// router is covered by a recognized rate limiter before any JWT or database work runs.
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
 router.use(authenticate);
 
 const VALID_STATUS = ['pending', 'active', 'expired', 'revoked'];
