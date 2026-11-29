@@ -27,6 +27,9 @@ const path = require('path');
 
 function createMenuActions(deps) {
   const { state, app, dialog, shell, clipboard, backup } = deps;
+  // Electron 44 made clipboard.writeText asynchronous; the host passes copyText so a
+  // failed copy is logged instead of becoming an unhandled rejection.
+  const copyText = deps.copyText || ((text) => clipboard.writeText(text));
   const log = (level, message) => {
     const logger = deps.logger();
     if (logger) logger.log(level, message);
@@ -213,7 +216,7 @@ function createMenuActions(deps) {
       buttons: ['Copy password', 'Close'],
       defaultId: 1,
     }).then(({ response }) => {
-      if (response === 0) clipboard.writeText(admin.password);
+      if (response === 0) copyText(admin.password);
     });
   }
 
