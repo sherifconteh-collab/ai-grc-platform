@@ -9,6 +9,10 @@
 
 > Changes staged but not yet released to production.
 
+### Changed
+
+- chore(deps): clear npm audit findings in backend, frontend and electron ([#449](https://github.com/sherifconteh-collab/ai-grc-platform/pull/449)) — @sherifconteh-collab
+
 ## [2026.10.3] — 2026-10-26
 
 ### Changed
