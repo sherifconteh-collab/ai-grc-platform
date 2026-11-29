@@ -1,5 +1,6 @@
 // @tier: enterprise
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const pool = require('../config/database');
 const { authenticate, requireTier, requirePermission } = require('../middleware/auth');
@@ -48,6 +49,9 @@ const PROHIBITED_LICENSES = new Set(['GPL-3.0', 'AGPL-3.0']);
 const REVIEW_LICENSES = new Set(['LGPL-2.1', 'MPL-2.0']);
 const SEVERITY_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
 
+// IP-based bound ahead of authenticate (same pattern as roles.js and serviceAccounts.js), so every
+// handler in this router is covered by a recognized rate limiter before any JWT or database work.
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
 router.use(authenticate);
 router.use(requireProEdition('sbom')); // Edition check BEFORE tier check
 router.use(requireTier('enterprise'));
