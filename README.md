@@ -83,7 +83,7 @@ The resulting installer is in `electron/dist/`.
 
 ---
 
-<!-- LAST_UPDATED: 2026-11-29 | PR #449: chore(deps): clear npm audit findings in backend, frontend and electron -->
+<!-- LAST_UPDATED: 2026-11-29 | PR #448: fix(core): port ControlWeaver community-tier security and correctness fixes -->
 
 ## 🎯 What is This?
 

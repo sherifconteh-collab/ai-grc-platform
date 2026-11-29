@@ -10,6 +10,7 @@
 > Changes staged but not yet released to production.
 
 ### Changed
+- fix(core): port ControlWeaver community-tier security and correctness fixes ([#448](https://github.com/sherifconteh-collab/ai-grc-platform/pull/448)) — @sherifconteh-collab
 
 - chore(deps): clear npm audit findings in backend, frontend and electron ([#449](https://github.com/sherifconteh-collab/ai-grc-platform/pull/449)) — @sherifconteh-collab
 
