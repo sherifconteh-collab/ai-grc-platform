@@ -10,6 +10,15 @@
 > Changes staged but not yet released to production.
 
 ### Changed
+
+- chore(deps): clear npm audit findings in backend, frontend and electron ([#449](https://github.com/sherifconteh-collab/ai-grc-platform/pull/449)) — @sherifconteh-collab
+
+## [2026.10.3] — 2026-10-26
+
+### Changed
+- chore(ci): Bump the github-actions-monthly group with 3 updates ([#435](https://github.com/sherifconteh-collab/ai-grc-platform/pull/435)) — @dependabot[bot]
+- fix(deps): clear body-parser, multer, fast-uri, ip-address, zod and undici advisories ([#425](https://github.com/sherifconteh-collab/ai-grc-platform/pull/425)) — @sherifconteh-collab
+- chore(deps): group Dependabot updates into one monthly PR per ecosystem ([#426](https://github.com/sherifconteh-collab/ai-grc-platform/pull/426)) — @sherifconteh-collab
 - **Desktop: backups apply only in On this computer only mode.** A desktop connected to an organization's server keeps no data and makes no backups; the server's backups (`BACKUP_ENABLED=true`) cover it. ([#393](https://github.com/sherifconteh-collab/ai-grc-platform/pull/393))
 - security(notifications): restrict notification links to in-app paths ([#417](https://github.com/sherifconteh-collab/ai-grc-platform/pull/417)) — @sherifconteh-collab
 - security(rbac): stop users.manage holders from reaching admin ([#413](https://github.com/sherifconteh-collab/ai-grc-platform/pull/413)) — @sherifconteh-collab
@@ -28,6 +37,9 @@
 - docs(setup): correct Node and PostgreSQL floors in the setup guides ([#404](https://github.com/sherifconteh-collab/ai-grc-platform/pull/404)) — @sherifconteh-collab
 
 ### Security
+- chore(desktop)(deps): Bump the npm-electron-monthly group in /electron with 3 updates ([#437](https://github.com/sherifconteh-collab/ai-grc-platform/pull/437)) — @dependabot[bot]
+- chore(backend)(deps): Bump the npm-backend-monthly group across 1 directory with 4 updates ([#438](https://github.com/sherifconteh-collab/ai-grc-platform/pull/438)) — @dependabot[bot]
+- chore(frontend)(deps): Bump lucide-react from 1.60.0 to 1.61.0 in /frontend in the npm-frontend-monthly group across 1 directory ([#436](https://github.com/sherifconteh-collab/ai-grc-platform/pull/436)) — @dependabot[bot]
 - security(privacy): key the copilot conversation and cached AI answers by user instead of organization, and remove them when the session is cleared on logout (port of ControlWeaver-Pro#933) — @sherifconteh-collab
 
 - security(desktop): lock an exported backup to the current Windows user ([#410](https://github.com/sherifconteh-collab/ai-grc-platform/pull/410)) — @sherifconteh-collab
