@@ -9,6 +9,8 @@
 
 > Changes staged but not yet released to production.
 
+## [2026.11.0] — 2026-11-30
+
 ### Changed
 - fix(core): port ControlWeaver community-tier security and correctness fixes ([#448](https://github.com/sherifconteh-collab/ai-grc-platform/pull/448)) — @sherifconteh-collab
 
