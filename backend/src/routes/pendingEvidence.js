@@ -11,12 +11,16 @@ const { createHash, randomBytes } = require('crypto');
 const pool = require('../config/database');
 const auditService = require('../services/auditService');
 const { authenticate, requireTier, requirePermission } = require('../middleware/auth');
+const rateLimit = require('express-rate-limit');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { isUuid } = require('../middleware/validate');
 const llm = require('../services/llmService');
 const splunk = require('../services/splunkService');
 const { UPLOADS_DIR } = require('../config/paths');
 
+// express-rate-limit router-wide, ahead of auth and database work, so every
+// handler is covered; the per-endpoint limiters below stay the tighter controls.
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 600 }));
 router.use(authenticate);
 router.use(requireTier('pro'));
 
