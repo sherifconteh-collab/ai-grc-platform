@@ -11,7 +11,7 @@ import {
   FileText, FolderKanban, GraduationCap, House, Landmark, LayoutGrid, Layers, LifeBuoy, Link2, Lock, Network,
   Newspaper, Package, Plug, RefreshCw, Satellite, Scale, ScrollText, Server, Settings, Shield,
   ShieldAlert, ShieldCheck, Siren, ToggleLeft, TrendingDown, TriangleAlert, UserCheck,
-  BookOpen, MessageSquareWarning, IdCard, HardDrive, Bot, Receipt,
+  BookOpen, MessageSquareWarning, IdCard, HardDrive, Bot, Receipt, Ticket,
 } from 'lucide-react';
 import { AccessUser, canAccessAuditorWorkspace, hasAnyPermission, hasPermission, hasRmfFramework } from './access';
 
@@ -76,6 +76,7 @@ export const NAVIGATION_SECTIONS: NavigationSection[] = [
           { name: 'Policies', href: '/dashboard/policies', icon: ScrollText, requiredPermissions: ['controls.read'] },
           // POA&M sits at controls.read because that is what every POA&M endpoint requires.
           { name: 'POA&M', href: '/dashboard/poam', icon: ClipboardList, requiredPermissions: ['controls.read'], keywords: ['remediation', 'plan of action'] },
+          { name: 'Tickets', href: '/dashboard/tickets', icon: Ticket, requiredPermissions: ['controls.read'], keywords: ['remediation', 'work items', 'itsm'] },
           { name: 'Frameworks', href: '/dashboard/frameworks', icon: Layers, requiredPermissions: ['organizations.read'] },
           { name: 'Compliance Overview', href: '/dashboard/overview', icon: ChartLine, requiredPermissions: ['dashboard.read'], keywords: ['dashboard', 'score'] },
         ],

@@ -2546,6 +2546,45 @@ export const searchAPI = {
     api.get<{ success: boolean; data: { query: string; results: SearchResult[] } }>('/search', { params: { q }, signal }),
 };
 
+export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type TicketSourceType = 'poam';
+
+export interface Ticket {
+  id: string;
+  ticket_number: number;
+  ticket_ref: string;
+  ticket_type: 'change' | 'request' | 'remediation';
+  title: string;
+  description: string | null;
+  status: TicketStatus;
+  priority: 'low' | 'medium' | 'high' | 'critical';
+  owner_id: string | null;
+  owner_name?: string | null;
+  due_date: string | null;
+  source_type: TicketSourceType | null;
+  source_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TicketComment { id: string; body: string; created_at: string; author_name: string | null }
+export interface TicketDetail extends Ticket { comments: TicketComment[] }
+
+// Native tickets (backend: routes/tickets.js).
+export const ticketsAPI = {
+  list: (params?: { status?: string; type?: string; source_type?: TicketSourceType; source_id?: string; mine?: boolean; unassigned?: boolean; page?: number; limit?: number }) =>
+    api.get<{ success: boolean; data: { items: Ticket[]; pagination: { page: number; limit: number; total: number } } }>('/tickets', { params }),
+  get: (id: string) => api.get<{ success: boolean; data: TicketDetail }>(`/tickets/${id}`),
+  create: (data: { title?: string; description?: string; ticket_type?: string; priority?: string; due_date?: string; source_type?: TicketSourceType; source_id?: string }) =>
+    api.post<{ success: boolean; data: Ticket }>('/tickets', data),
+  update: (id: string, data: Partial<Pick<Ticket, 'title' | 'description' | 'priority' | 'due_date' | 'status' | 'owner_id'>>) =>
+    api.patch<{ success: boolean; data: Ticket }>(`/tickets/${id}`, data),
+  addComment: (id: string, body: string) => api.post(`/tickets/${id}/comments`, { body }),
+  // People a ticket for this source can be assigned to (names only).
+  assignees: (sourceType?: TicketSourceType) =>
+    api.get<{ success: boolean; data: Array<{ id: string; name: string }> }>('/tickets/assignees', { params: sourceType ? { source_type: sourceType } : undefined }),
+};
+
 export default api;
 
 // Policy management APIs (backend: routes/policies.js)
