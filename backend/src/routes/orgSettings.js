@@ -14,6 +14,7 @@ const { normalizeTier, shouldEnforceAiLimitForByok } = require('../config/tierPo
 const { encrypt, decrypt } = require('../utils/encrypt');
 const { isStripeConfigured, cancelSubscriptionNow } = require('../services/stripeService');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const rateLimit = require('express-rate-limit');
 const emailService = require('../services/emailService');
 const {
   ALLOWED_EXTERNAL_REPORT_DOMAINS_KEY,
@@ -1961,8 +1962,11 @@ router.post('/smtp/test', orgSettingsRateLimiter, requirePermission('settings.ma
 // (allowed_external_report_domains, JSON array of domains, not encrypted).
 // No row means an empty allow-list: org users only.
 
+// Literal express-rate-limit so CodeQL recognizes the bound on these routes.
+const reportRecipientsIpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120 });
+
 // GET /api/v1/settings/report-recipients — returns the org's allow-list (default empty)
-router.get('/report-recipients', orgSettingsRateLimiter, requirePermission('settings.manage'), async (req, res) => {
+router.get('/report-recipients', reportRecipientsIpLimiter, orgSettingsRateLimiter, requirePermission('settings.manage'), async (req, res) => {
   try {
     const domains = await getAllowedExternalReportDomains(pool, req.user.organization_id);
     res.json({ success: true, data: { allowed_external_domains: domains } });
@@ -1973,7 +1977,7 @@ router.get('/report-recipients', orgSettingsRateLimiter, requirePermission('sett
 });
 
 // PUT /api/v1/settings/report-recipients — save the org's allow-list
-router.put('/report-recipients', orgSettingsRateLimiter, requirePermission('settings.manage'), async (req, res) => {
+router.put('/report-recipients', reportRecipientsIpLimiter, orgSettingsRateLimiter, requirePermission('settings.manage'), async (req, res) => {
   try {
     const orgId = req.user.organization_id;
     const { allowed_external_domains } = req.body || {};

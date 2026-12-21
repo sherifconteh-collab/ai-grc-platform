@@ -15,7 +15,20 @@ const ALLOWED_EXTERNAL_REPORT_DOMAINS_KEY = 'allowed_external_report_domains';
 const MAX_ALLOWED_DOMAINS = 50;
 const MAX_DOMAIN_LENGTH = 253;
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
+
+// Shape check for one address: local@domain.tld with no whitespace and a
+// single '@'. Written as string scans rather than a regex so a crafted value
+// cannot cause super-linear backtracking (CodeQL js/polynomial-redos).
+function isEmailShape(email) {
+  if (typeof email !== 'string' || email.length === 0 || email.length > MAX_EMAIL_LENGTH) return false;
+  if (/\s/.test(email)) return false;
+  const at = email.indexOf('@');
+  if (at <= 0 || at !== email.lastIndexOf('@')) return false;
+  const domain = email.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
+}
 // A bare DNS domain: dot-separated labels of letters/digits/hyphens, never
 // starting or ending a label with a hyphen; no scheme, port, path or '@'.
 const DOMAIN_RE = /^(?!-)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
@@ -133,7 +146,7 @@ async function validateRecipients(pool, organizationId, recipients) {
   const candidates = [];
   for (const entry of recipients) {
     const email = extractRecipientEmail(entry);
-    if (email && EMAIL_RE.test(email) && !candidates.includes(email)) candidates.push(email);
+    if (email && isEmailShape(email) && !candidates.includes(email)) candidates.push(email);
   }
   const orgEmails = candidates.length > 0
     ? await getOrgUserEmails(pool, organizationId, candidates)
@@ -142,7 +155,7 @@ async function validateRecipients(pool, organizationId, recipients) {
   const rejected = [];
   for (const entry of recipients) {
     const email = extractRecipientEmail(entry);
-    if (!email || !EMAIL_RE.test(email)) {
+    if (!email || !isEmailShape(email)) {
       rejected.push({
         email: typeof entry === 'string' ? entry : null,
         reason: 'not a valid email address'

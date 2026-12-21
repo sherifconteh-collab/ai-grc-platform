@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 
 // Creating, changing, deleting or running a schedule sends organization data by
@@ -15,6 +16,9 @@ const { enqueueJob } = require('../services/jobService');
 const { validateRecipients } = require('../services/reportRecipientPolicy');
 const { log } = require('../utils/logger');
 
+// IP-based bound ahead of authenticate (CodeQL js/missing-rate-limiting
+// recognizes express-rate-limit, not middleware/rateLimit).
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
 router.use(authenticate);
 
 function nextRunAt(schedule) {
