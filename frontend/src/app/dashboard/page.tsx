@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import PersonalDashboard from '@/components/homeDashboard/PersonalDashboard';
 import WorkList, { WORK_FILTERS, WorkFilter, filterWork, isWorkFilter } from '@/components/myWork/WorkList';
 import GettingStarted from '@/components/myWork/GettingStarted';
 import ComplianceGlance, { useComplianceGlance } from '@/components/myWork/ComplianceGlance';
@@ -107,6 +108,7 @@ function MyWorkInner() {
           <ComplianceGlance data={glance} />
         </aside>
       </div>
+      <PersonalDashboard key={`${user?.organizationId}:${user?.id}`} />
     </div>
   );
 }

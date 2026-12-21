@@ -680,3 +680,5 @@ router.get('/cache-metrics', requirePermission('dashboard.read'), async (req, re
 });
 
 module.exports = router;
+// Shared with the personal home scorecards (services/homeDashboard.js).
+module.exports.queryDashboardStats = queryDashboardStats;

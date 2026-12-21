@@ -17,6 +17,7 @@ tables, but neither tells you how to use them. These guides close that.
 | [`EVIDENCE.md`](EVIDENCE.md) | Uploading, classifying, versioning and verifying evidence, and linking it to controls and risks |
 | [`POLICIES.md`](POLICIES.md) | Policies: drafting, approval and publication, reviews, employee acknowledgments, and uploaded-document gap analysis |
 | [`FINANCIAL_AUDIT.md`](FINANCIAL_AUDIT.md) | Financial audit readiness: the risk-control matrix, control testing and sampling, notices of findings and corrective action plans, and the readiness report |
+| [`HOME_SCORECARDS.md`](HOME_SCORECARDS.md) | The personal scorecards on the home page: choosing cards, the measures, filters and organization defaults |
 
 ## What is deliberately not here
 

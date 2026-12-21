@@ -172,16 +172,31 @@ function summarize(items) {
 }
 
 // GET /api/v1/my-work
+/**
+ * Every item waiting on this user from the sources their permissions allow,
+ * with the summary counts. Shared with the personal home scorecards.
+ */
+async function loadMyWork(user) {
+  const active = SOURCES.filter((s) => can({ user }, s.permission));
+  const batches = await Promise.all(active.map((s) => s.load(user.organization_id, user.id)));
+  const items = batches.flat()
+    .map((i) => ({ ...i, id: `${i.kind}:${i.id}`, due_date: toDateOnly(i.due_date) }))
+    .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+  return {
+    items,
+    summary: summarize(items),
+    coverage: {
+      sources_queried: active.length,
+      per_source_limit: PER_SOURCE_LIMIT,
+      possibly_truncated: batches.some((batch) => batch.length === PER_SOURCE_LIMIT)
+    }
+  };
+}
+
 router.get('/', async (req, res) => {
   try {
-    const orgId = req.user.organization_id;
-    const userId = req.user.id;
-    const active = SOURCES.filter((s) => can(req, s.permission));
-    const batches = await Promise.all(active.map((s) => s.load(orgId, userId)));
-    const items = batches.flat()
-      .map((i) => ({ ...i, id: `${i.kind}:${i.id}`, due_date: toDateOnly(i.due_date) }))
-      .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
-    res.json({ success: true, data: { items, summary: summarize(items) } });
+    const { items, summary } = await loadMyWork(req.user);
+    res.json({ success: true, data: { items, summary } });
   } catch (error) {
     log('error', 'my_work.list_failed', { error: serializeError(error) });
     res.status(500).json({ success: false, error: 'Failed to load your work' });
@@ -278,3 +293,4 @@ router.post('/requests/:id/respond', requireUuidParam, async (req, res) => {
 
 module.exports = router;
 module.exports._internal = { summarize, SOURCES };
+module.exports.loadMyWork = loadMyWork;

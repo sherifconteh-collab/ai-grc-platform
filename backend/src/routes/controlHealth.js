@@ -250,3 +250,7 @@ router.get('/:controlId', requirePermission('controls.read'), async (req, res) =
 });
 
 module.exports = router;
+// Shared with the personal home scorecards (services/homeDashboardModules.js).
+module.exports.fetchControlRows = fetchControlRows;
+module.exports.scoreControl = scoreControl;
+module.exports.CONTROL_HEALTH_MAX_ROWS = CONTROL_HEALTH_MAX_ROWS;
