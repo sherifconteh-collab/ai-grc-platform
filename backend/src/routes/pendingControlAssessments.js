@@ -6,7 +6,7 @@
 // control's implementation status. This mirrors pending_evidence's
 // "AI proposes, human approves" pattern (migration 089) for status changes:
 // the AI never touches control_implementations directly, only an explicit
-// approval does. Ported from ControlWeaver-Pro PR #612.
+// approval does.
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
@@ -19,7 +19,8 @@ const { VALID_CONTROL_IMPLEMENTATION_STATUSES } = require('./organizations/_help
 // express-rate-limit applied router-wide, ahead of authenticate, so a cheap
 // IP-based bound is in place before authenticate's own DB/JWT work runs, and
 // so static analysis (CodeQL) can trace a recognized rate-limiting
-// middleware covering these routes. The stricter per-route
+// middleware covering these routes. Matches the pattern already established
+// in trustCenter.js / auditorWorkspace.js. The stricter per-route
 // createRateLimiter below additionally bounds the AI-calling /scan route.
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
 
@@ -79,13 +80,13 @@ or if no change is warranted:
       maxTokens: 400
     });
 
-    const text = (response.content || response.text || '').trim();
+    const text = String(typeof response === 'string' ? response : (response?.content || response?.text || '')).trim();
     const jsonMatch = text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
     let parsed;
     try {
       parsed = JSON.parse(jsonMatch);
     } catch (parseErr) {
-      throw new Error(`Failed to parse LLM response JSON. Raw response snippet: "${text.slice(0, 200)}". Error: ${parseErr.message}`);
+      throw new Error('Provider assessment response was not valid JSON');
     }
 
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
@@ -100,7 +101,7 @@ or if no change is warranted:
       reasoning: String(parsed.reasoning || '').slice(0, 2000) || 'No reasoning provided.'
     };
   } catch (err) {
-    console.error('AI control assessment failed:', err.message);
+    console.error('AI control assessment failed: provider unavailable or returned an invalid assessment');
     return null;
   }
 }
@@ -185,6 +186,7 @@ router.post(
              source_summary = EXCLUDED.source_summary, ai_suggested_status = EXCLUDED.ai_suggested_status,
              ai_confidence = EXCLUDED.ai_confidence, ai_reasoning = EXCLUDED.ai_reasoning,
              evidence_ids = EXCLUDED.evidence_ids, updated_at = NOW()
+           WHERE pending_control_assessments.monitoring_run_id IS NULL
            RETURNING id, ai_suggested_status, ai_confidence, status`,
           [
             orgId,
@@ -295,86 +297,18 @@ router.get('/stats', requirePermission('implementations.read'), async (req, res)
 // forward-only ordering is intentionally NOT enforced here, since
 // surfacing regressions a human then reviews and approves is this
 // feature's purpose, not a bug to guard against.
-router.post('/:id/approve', requirePermission('implementations.write'), async (req, res) => {
-  const client = await pool.connect();
-  try {
-    const orgId = req.user.organization_id;
-    const suggestion = await client.query(
-      `SELECT * FROM pending_control_assessments WHERE id = $1 AND organization_id = $2 AND status = 'pending'`,
-      [req.params.id, orgId]
-    );
-    if (suggestion.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Pending control assessment not found or already reviewed' });
+const reviewService = require('../services/monitoringReviewService');
+const { MonitoringError } = require('../services/monitoringPolicyService');
+function reviewHandler(approve) {
+  return async (req,res) => {
+    try { res.json({ success:true,data:await reviewService.reviewSuggestion(req.user.organization_id,req.params.id,req.user.id,req.user.role,req.body,approve) }); }
+    catch (error) {
+      if (error instanceof MonitoringError) return res.status(error.status).json({ success:false,error:error.message,...(error.requiresPoam ? { requires_poam_submission:true } : {}) });
+      require('../utils/logger').log('error','control_assessment.review_failed',{ code:error.code || 'unexpected' });
+      res.status(500).json({ success:false,error:'Failed to review control assessment' });
     }
-    const row = suggestion.rows[0];
-
-    if (row.ai_suggested_status === 'verified' && req.user.role !== 'admin' && req.user.role !== 'auditor') {
-      return res.status(403).json({ success: false, error: 'Only auditors or admins can approve a suggestion setting status to Verified.' });
-    }
-
-    await client.query('BEGIN');
-
-    await client.query(
-      `INSERT INTO control_implementations (control_id, organization_id, status)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (control_id, organization_id) DO UPDATE SET status = $3`,
-      [row.control_id, orgId, row.ai_suggested_status]
-    );
-
-    await client.query(
-      `UPDATE pending_control_assessments
-       SET status = 'approved', reviewed_by = $1, reviewed_at = NOW(),
-           review_notes = $2, updated_at = NOW()
-       WHERE id = $3`,
-      [req.user.id, req.body?.notes || null, row.id]
-    );
-
-    await client.query(
-      `INSERT INTO audit_logs (organization_id, user_id, event_type, resource_type, resource_id, details)
-       VALUES ($1, $2, 'control_status_changed', 'control', $3, $4::jsonb)`,
-      [
-        orgId,
-        req.user.id,
-        row.control_id,
-        JSON.stringify({
-          old_status: row.current_status,
-          status: row.ai_suggested_status,
-          source: 'ai_suggested',
-          pending_control_assessment_id: row.id,
-          ai_confidence: row.ai_confidence
-        })
-      ]
-    );
-
-    await client.query('COMMIT');
-    res.json({ success: true, data: { id: row.id, applied_status: row.ai_suggested_status } });
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    console.error('Approve pending control assessment error:', error);
-    res.status(500).json({ success: false, error: 'Failed to approve control assessment' });
-  } finally {
-    client.release();
-  }
-});
-
-// ─── POST /api/v1/pending-control-assessments/:id/reject ───────────────
-router.post('/:id/reject', requirePermission('implementations.write'), async (req, res) => {
-  try {
-    const result = await pool.query(
-      `UPDATE pending_control_assessments
-       SET status = 'rejected', reviewed_by = $1, reviewed_at = NOW(), review_notes = $2, updated_at = NOW()
-       WHERE id = $3 AND organization_id = $4 AND status = 'pending'
-       RETURNING id`,
-      [req.user.id, req.body?.notes || null, req.params.id, req.user.organization_id]
-    );
-    if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Pending control assessment not found or already reviewed' });
-    }
-    res.json({ success: true, data: { id: result.rows[0].id, rejected: true } });
-  } catch (error) {
-    console.error('Reject pending control assessment error:', error);
-    res.status(500).json({ success: false, error: 'Failed to reject control assessment' });
-  }
-});
-
+  };
+}
+router.post('/:id/approve', requirePermission('implementations.write'), reviewHandler(true));
+router.post('/:id/reject', requirePermission('implementations.write'), reviewHandler(false));
 module.exports = router;

@@ -495,6 +495,7 @@ const threatIntelRoutes = safeRequire('./routes/threatIntel');
 const vendorSecurityRoutes = safeRequire('./routes/vendorSecurity');
 const regulatoryNewsRoutes = safeRequire('./routes/regulatoryNews');
 const aiMonitoringRoutes = safeRequire('./routes/aiMonitoring');
+const monitoringPoliciesRoutes = safeRequire('./routes/monitoringPolicies');
 const dataSovereigntyRoutes = safeRequire('./routes/dataSovereignty');
 const tprmRoutes = safeRequire('./routes/tprm');
 const tprmPublicRoutes = safeRequire('./routes/tprmPublic');
@@ -591,6 +592,8 @@ if (threatIntelRoutes) app.use('/api/v1/threat-intel', threatIntelRoutes);
 if (vendorSecurityRoutes) app.use('/api/v1/vendor-security', vendorSecurityRoutes);
 if (regulatoryNewsRoutes) app.use('/api/v1/regulatory-news', regulatoryNewsRoutes);
 if (aiMonitoringRoutes) app.use('/api/v1/ai/monitoring', aiMonitoringRoutes);
+// Continuous monitoring reassessment policies (BYOK, human-approved).
+if (monitoringPoliciesRoutes) app.use('/api/v1/monitoring', monitoringPoliciesRoutes);
 if (dataSovereigntyRoutes) app.use('/api/v1/data-sovereignty', dataSovereigntyRoutes);
 app.use('/api/v1/policies', policiesRoutes);
 if (tprmRoutes) app.use('/api/v1/tprm', tprmRoutes);
