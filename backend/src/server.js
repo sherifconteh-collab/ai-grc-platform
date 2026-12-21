@@ -450,6 +450,7 @@ const obligationsRoutes = require('./routes/obligations');
 const indicatorsRoutes = require('./routes/indicators');
 const usersRoutes = require('./routes/users');
 const cmdbRoutes = safeRequire('./routes/cmdb');
+const cmdbImportRoutes = safeRequire('./routes/cmdbImport');
 const assetsRoutes = safeRequire('./routes/assets');
 const environmentsRoutes = safeRequire('./routes/environments');
 const serviceAccountsRoutes = safeRequire('./routes/serviceAccounts');
@@ -550,6 +551,8 @@ app.use('/api/v1/incidents', incidentsRoutes);
 app.use('/api/v1/obligations', obligationsRoutes);
 app.use('/api/v1/indicators', indicatorsRoutes);
 app.use('/api/v1/users', usersRoutes);
+// Bulk CSV import and inventory export; mounted before the CMDB router.
+if (cmdbImportRoutes) app.use('/api/v1/cmdb/import', cmdbImportRoutes);
 if (cmdbRoutes) app.use('/api/v1/cmdb', cmdbRoutes);
 if (assetsRoutes) app.use('/api/v1/assets', assetsRoutes);
 if (environmentsRoutes) app.use('/api/v1/environments', environmentsRoutes);

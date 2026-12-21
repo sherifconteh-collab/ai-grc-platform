@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { cmdbAPI } from '@/lib/api';
+import AssetImportPanel from '@/components/cmdb/AssetImportPanel';
 
 interface CategorySummary {
   key: string; label: string; icon: string; href: string;
@@ -73,103 +74,107 @@ export default function InventoryOverview() {
   const totalAssets = categories.reduce((s, c) => s + c.count, 0);
 
   return (
-    <section id="inventory" aria-labelledby="inventory-heading" className="space-y-6 scroll-mt-20">
-      <div>
-        <h2 id="inventory-heading" className="text-xl font-semibold text-gray-900">Inventory by type (CMDB)</h2>
-        <p className="text-gray-600 mt-1">Track every asset, its owner, and its relationships.</p>
-      </div>
+    <>
+      <section id="inventory" aria-labelledby="inventory-heading" className="space-y-6 scroll-mt-20">
+        <div>
+          <h2 id="inventory-heading" className="text-xl font-semibold text-gray-900">Inventory by type (CMDB)</h2>
+          <p className="text-gray-600 mt-1">Track every asset, its owner, and its relationships.</p>
+        </div>
 
-      {apiError && (
-        <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 px-4 py-3 rounded text-sm">
-          Some counts could not be fetched – backend CMDB endpoints may not be running yet. You can still add records on each sub-page.
-        </div>
-      )}
+        {apiError && (
+          <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 px-4 py-3 rounded text-sm">
+            Some counts could not be fetched – backend CMDB endpoints may not be running yet. You can still add records on each sub-page.
+          </div>
+        )}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <div className="bg-gradient-to-br from-gray-700 to-gray-900 rounded-lg shadow-lg p-5 text-white col-span-2 md:col-span-1">
-          <p className="text-sm opacity-80">Total Assets</p>
-          <p className="text-4xl font-bold mt-1">{loading ? '…' : totalAssets}</p>
-          <p className="text-xs opacity-60 mt-1">across all categories</p>
-        </div>
-        <div className="bg-gradient-to-br from-amber-500 to-orange-600 rounded-lg shadow-lg p-5 text-white">
-          <p className="text-sm opacity-80">Service Accounts</p>
-          <p className="text-4xl font-bold mt-1">{loading ? '…' : (counts['service-accounts'] ?? 0)}</p>
-          <p className="text-xs opacity-60 mt-1">review ownership regularly</p>
-        </div>
-        <div className="bg-gradient-to-br from-purple-600 to-indigo-700 rounded-lg shadow-lg p-5 text-white">
-          <p className="text-sm opacity-80">AI Agents</p>
-          <p className="text-4xl font-bold mt-1">{loading ? '…' : (counts['ai-agents'] ?? 0)}</p>
-          <p className="text-xs opacity-60 mt-1">EU AI Act governance</p>
-        </div>
-      </div>
-
-      <div className="bg-gradient-to-r from-blue-50 to-purple-50 border-l-4 border-purple-500 p-5 rounded-lg">
-        <div className="flex items-start gap-3">
-          <span className="text-2xl">💡</span>
-          <div>
-            <h3 className="font-bold text-gray-900">Why the CMDB matters for GRC</h3>
-            <ul className="text-sm text-gray-700 mt-2 list-disc list-inside space-y-1">
-              <li>Controls often target specific assets – <em>encrypt all databases</em></li>
-              <li>Evidence must reference real systems – <em>MFA enabled on production Okta</em></li>
-              <li>Auditors ask <em>show me every system processing PII</em></li>
-              <li>Track <em>which service account accesses which vault in which environment</em></li>
-            </ul>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div className="bg-gradient-to-br from-gray-700 to-gray-900 rounded-lg shadow-lg p-5 text-white col-span-2 md:col-span-1">
+            <p className="text-sm opacity-80">Total Assets</p>
+            <p className="text-4xl font-bold mt-1">{loading ? '…' : totalAssets}</p>
+            <p className="text-xs opacity-60 mt-1">across all categories</p>
+          </div>
+          <div className="bg-gradient-to-br from-amber-500 to-orange-600 rounded-lg shadow-lg p-5 text-white">
+            <p className="text-sm opacity-80">Service Accounts</p>
+            <p className="text-4xl font-bold mt-1">{loading ? '…' : (counts['service-accounts'] ?? 0)}</p>
+            <p className="text-xs opacity-60 mt-1">review ownership regularly</p>
+          </div>
+          <div className="bg-gradient-to-br from-purple-600 to-indigo-700 rounded-lg shadow-lg p-5 text-white">
+            <p className="text-sm opacity-80">AI Agents</p>
+            <p className="text-4xl font-bold mt-1">{loading ? '…' : (counts['ai-agents'] ?? 0)}</p>
+            <p className="text-xs opacity-60 mt-1">EU AI Act governance</p>
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {categories.map(cat => (
-          <Link key={cat.key} href={cat.href} className="bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md hover:border-purple-400 transition-all p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className={cat.color + ' text-white rounded-lg w-11 h-11 flex items-center justify-center text-xl shadow'}>
-                  {cat.icon}
-                </div>
-                <div>
-                  <h3 className="font-bold text-gray-900">{cat.label}</h3>
-                  <p className="text-xs text-gray-500">{cat.description}</p>
-                </div>
-              </div>
-              <span className="text-2xl font-bold text-gray-800">{loading ? '…' : cat.count}</span>
+        <div className="bg-gradient-to-r from-blue-50 to-purple-50 border-l-4 border-purple-500 p-5 rounded-lg">
+          <div className="flex items-start gap-3">
+            <span className="text-2xl">💡</span>
+            <div>
+              <h3 className="font-bold text-gray-900">Why the CMDB matters for GRC</h3>
+              <ul className="text-sm text-gray-700 mt-2 list-disc list-inside space-y-1">
+                <li>Controls often target specific assets – <em>encrypt all databases</em></li>
+                <li>Evidence must reference real systems – <em>MFA enabled on production Okta</em></li>
+                <li>Auditors ask <em>show me every system processing PII</em></li>
+                <li>Track <em>which service account accesses which vault in which environment</em></li>
+              </ul>
             </div>
-            <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-purple-600 font-semibold">
-              <span>View all →</span>
-              <span className="text-gray-400 font-normal">click to manage</span>
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      {/* Advanced CMDB Features */}
-      <div>
-        <div className="flex items-center gap-2 mb-4">
-          <h2 className="text-lg font-bold text-gray-900">Advanced CMDB Features</h2>
+          </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {ADVANCED_FEATURES.map(f => {
-            const inner = (
-              <div className="flex items-start gap-4 p-4 rounded-lg border transition-all bg-white border-gray-200 hover:border-purple-400 hover:shadow-md">
-                <span className="text-2xl flex-shrink-0">{f.icon}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-gray-900 text-sm">{f.label}</span>
-                    <span className="text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-semibold">Available</span>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {categories.map(cat => (
+            <Link key={cat.key} href={cat.href} className="bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md hover:border-purple-400 transition-all p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className={cat.color + ' text-white rounded-lg w-11 h-11 flex items-center justify-center text-xl shadow'}>
+                    {cat.icon}
                   </div>
-                  <p className="text-xs text-gray-500 mt-1">{f.description}</p>
-                  {f.href && (
-                    <span className="text-xs text-purple-600 font-semibold mt-1 block">Open →</span>
-                  )}
+                  <div>
+                    <h3 className="font-bold text-gray-900">{cat.label}</h3>
+                    <p className="text-xs text-gray-500">{cat.description}</p>
+                  </div>
                 </div>
+                <span className="text-2xl font-bold text-gray-800">{loading ? '…' : cat.count}</span>
               </div>
-            );
-
-            return f.href
-              ? <Link key={f.label} href={f.href}>{inner}</Link>
-              : <div key={f.label}>{inner}</div>;
-          })}
+              <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-purple-600 font-semibold">
+                <span>View all →</span>
+                <span className="text-gray-400 font-normal">click to manage</span>
+              </div>
+            </Link>
+          ))}
         </div>
-      </div>
-    </section>
+
+        {/* Advanced CMDB Features */}
+        <div>
+          <div className="flex items-center gap-2 mb-4">
+            <h2 className="text-lg font-bold text-gray-900">Advanced CMDB Features</h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {ADVANCED_FEATURES.map(f => {
+              const inner = (
+                <div className="flex items-start gap-4 p-4 rounded-lg border transition-all bg-white border-gray-200 hover:border-purple-400 hover:shadow-md">
+                  <span className="text-2xl flex-shrink-0">{f.icon}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-gray-900 text-sm">{f.label}</span>
+                      <span className="text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-semibold">Available</span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">{f.description}</p>
+                    {f.href && (
+                      <span className="text-xs text-purple-600 font-semibold mt-1 block">Open →</span>
+                    )}
+                  </div>
+                </div>
+              );
+
+              return f.href
+                ? <Link key={f.label} href={f.href}>{inner}</Link>
+                : <div key={f.label}>{inner}</div>;
+            })}
+          </div>
+        </div>
+
+        <AssetImportPanel onImported={fetchCounts} />
+      </section>
+    </>
   );
 }
