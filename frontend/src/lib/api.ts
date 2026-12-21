@@ -2546,6 +2546,35 @@ export const searchAPI = {
     api.get<{ success: boolean; data: { query: string; results: SearchResult[] } }>('/search', { params: { q }, signal }),
 };
 
+export type CmmcPhase =
+  | 'prepare_scope' | 'self_assess' | 'remediate' | 'affirm_or_request' | 'assessor_review' | 'decision' | 'maintain';
+
+export interface CmmcScopeAssetInput {
+  asset_id?: string | null;
+  asset_name: string;
+  category: 'cui_asset' | 'security_protection_asset' | 'contractor_risk_managed_asset' | 'specialized_asset' | 'out_of_scope';
+  in_scope?: boolean;
+  reason?: string | null;
+}
+
+export const cmmcAPI = {
+  getSummary: () => api.get('/cmmc/summary'),
+  getPackages: (params?: { page?: number; limit?: number }) => api.get('/cmmc/packages', { params }),
+  getPackage: (id: string) => api.get(`/cmmc/packages/${id}`),
+  createPackage: (data: { name: string; description?: string; level?: 'level_1' | 'level_2'; system_id?: string }) =>
+    api.post('/cmmc/packages', data),
+  updatePackage: (id: string, data: Record<string, unknown>) => api.put(`/cmmc/packages/${id}`, data),
+  deletePackage: (id: string) => api.delete(`/cmmc/packages/${id}`),
+  getScopeVersions: (id: string) => api.get(`/cmmc/packages/${id}/scope-versions`),
+  createScopeVersion: (
+    id: string,
+    data: { boundary_text: string; assets?: CmmcScopeAssetInput[]; change_reason?: string }
+  ) => api.post(`/cmmc/packages/${id}/scope-versions`, data),
+  transition: (id: string, data: { to_phase: CmmcPhase; action?: 'advance' | 'revert' | 'reset' | 'note'; notes?: string }) =>
+    api.post(`/cmmc/packages/${id}/transition`, data),
+  getHistory: (id: string) => api.get(`/cmmc/packages/${id}/history`),
+};
+
 export default api;
 
 // Policy management APIs (backend: routes/policies.js)

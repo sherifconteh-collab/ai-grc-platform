@@ -92,6 +92,7 @@ export const NAVIGATION_SECTIONS: NavigationSection[] = [
         label: 'Programs',
         items: [
           { name: 'RMF Lifecycle', href: '/dashboard/rmf', icon: RefreshCw, requiredPermissions: ['assessments.read'], isVisible: (u) => hasRmfFramework(u) },
+          { name: 'CMMC Preparation', href: '/dashboard/cmmc', icon: ClipboardCheck, requiredPermissions: ['assessments.read', 'evidence.read'], keywords: ['cmmc', '800-171', 'self-assessment', 'ssp'] },
           { name: 'Cyber Resilience', href: '/dashboard/resilience', icon: LifeBuoy, requiredPermissions: ['assessments.read'] },
           { name: 'Financial Audit Readiness', href: '/dashboard/financial-audit', icon: Receipt, requiredPermissions: ['financial_audit.read'], keywords: ['sox', 'rcm', 'fiscam', 'a-123', 'nfr', 'sampling'] },
         ],

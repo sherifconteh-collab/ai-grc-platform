@@ -515,6 +515,8 @@ const plot4aiRoutes = safeRequire('./routes/plot4ai');
 const publicContactRoutes = safeRequire('./routes/publicContact');
 const ragRoutes = safeRequire('./routes/rag');
 const rmfRoutes = safeRequire('./routes/rmf');
+const cmmcRoutes = safeRequire('./routes/cmmc');
+const cmmcAssessmentsRoutes = safeRequire('./routes/cmmcAssessments');
 const rmfInheritanceRoutes = safeRequire('./routes/rmfInheritance');
 const trustCenterRoutes = safeRequire('./routes/trustCenter');
 const trainingRoutes = safeRequire('./routes/training');
@@ -618,6 +620,9 @@ if (plot4aiRoutes) app.use('/api/v1/plot4ai', plot4aiRoutes);
 if (publicContactRoutes) app.use('/api/v1/public', publicContactRoutes);
 if (ragRoutes) app.use('/api/v1/rag', ragRoutes);
 if (rmfRoutes) app.use('/api/v1/rmf', rmfRoutes);
+// CMMC self-assessment (preparation only; never a certification).
+if (cmmcRoutes) app.use('/api/v1/cmmc', cmmcRoutes);
+if (cmmcAssessmentsRoutes) app.use('/api/v1/cmmc', cmmcAssessmentsRoutes);
 if (rmfInheritanceRoutes) app.use('/api/v1/rmf', rmfInheritanceRoutes);
 if (trustCenterRoutes) app.use('/api/v1/trust-center', trustCenterRoutes);
 if (trainingRoutes) app.use('/api/v1/training', trainingRoutes);

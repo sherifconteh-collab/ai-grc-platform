@@ -1,0 +1,16 @@
+{
+  "publisher": "National Institute of Standards and Technology",
+  "repository": "https://github.com/usnistgov/OSCAL",
+  "release": "v1.1.2",
+  "source_commit": "4f02dac6f698efda387cc5f55bc99581eaf494b6",
+  "annotated_tag_object": "6ce496f5c3715a31cf26d99ff2e03258f9c04966",
+  "retrieved_on": "2026-10-30",
+  "schema_url": "https://github.com/usnistgov/OSCAL/releases/download/v1.1.2/oscal_complete_schema.json",
+  "license_url": "https://raw.githubusercontent.com/usnistgov/OSCAL/4f02dac6f698efda387cc5f55bc99581eaf494b6/LICENSE.md",
+  "license": "Public domain US government work; CC0-1.0 dedication worldwide; original NIST notices retained",
+  "modifications": "None. Original release artifact and license bytes retained. No network needed during validation.",
+  "files": {
+    "LICENSE.md": "9b2620ba357c9193ba90017a6dfdfc81a464fe90dd6a317801be36fa308d43948d8c5f3473e12477420ea57fe67f5ffe",
+    "oscal_complete_schema.json": "1d25d92ef258db731c1ea17f13bb3b0fb265c06a188961acf5dc67d75d76248663922b854a94c29130099201ccb3295c"
+  }
+}
