@@ -1159,6 +1159,9 @@ router.post('/:id/link',
     if (!controlIds || !Array.isArray(controlIds)) {
       return res.status(400).json({ success: false, error: 'controlIds array required' });
     }
+    if (!controlIds.every(isUuid)) {
+      return res.status(400).json({ success: false, error: 'controlIds must be UUIDs' });
+    }
 
     // Verify evidence belongs to org
     const ev = await pool.query('SELECT id FROM evidence WHERE id = $1 AND organization_id = $2',
@@ -1167,14 +1170,15 @@ router.post('/:id/link',
       return res.status(404).json({ success: false, error: 'Evidence not found' });
     }
 
-    for (const cid of controlIds) {
-      await pool.query(
-        `INSERT INTO evidence_control_links (evidence_id, control_id, notes, organization_id)
-         SELECT $1, $2, $3, e.organization_id FROM evidence e WHERE e.id = $1
-         ON CONFLICT DO NOTHING`,
-        [req.params.id, cid, notes || null]
-      );
-    }
+    // One statement, so either every requested link is written or none is.
+    await pool.query(
+      `INSERT INTO evidence_control_links (evidence_id, control_id, notes, organization_id)
+       SELECT e.id, cid, $3, e.organization_id
+         FROM evidence e, unnest($2::uuid[]) AS cid
+        WHERE e.id = $1 AND e.organization_id = $4
+       ON CONFLICT DO NOTHING`,
+      [req.params.id, controlIds, notes || null, req.user.organization_id]
+    );
 
     res.json({ success: true, message: 'Controls linked' });
   } catch (error) {

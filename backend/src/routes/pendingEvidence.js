@@ -379,7 +379,8 @@ router.post(
 
       // Write raw payload to disk
       const fileBody = Buffer.from(JSON.stringify(pe.raw_payload, null, 2), 'utf8');
-      const fileHash = createHash('sha256').update(fileBody).digest('hex');
+      // SHA-384, the same digest evidence uploads store and integrity checks recompute.
+      const fileHash = createHash('sha384').update(fileBody).digest('hex');
       const stamp = Date.now();
       const safeName = sanitizeName(pe.ai_title);
       const fileName = `${safeName}-${new Date().toISOString().split('T')[0]}.json`;
@@ -391,47 +392,75 @@ router.post(
       const description = pe.ai_description || `AI-suggested evidence from ${pe.source_type}`;
       const tags = Array.isArray(pe.suggested_tags) ? pe.suggested_tags : [];
 
-      // Insert into official evidence table
-      const evidenceIns = await pool.query(
-        `INSERT INTO evidence (
-           organization_id, uploaded_by, file_name, file_path, file_size, mime_type,
-           description, tags, integrity_hash_sha256, evidence_version, retention_until,
-           integrity_verified_at
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, NOW())
-         RETURNING id, file_name, file_size, created_at`,
-        [
-          orgId, req.user.id, fileName, filePath, fileBody.length,
-          'application/json', description, tags, fileHash, retentionUntil
-        ]
-      );
-      const evidenceRecord = evidenceIns.rows[0];
-
-      // Link to suggested controls
+      // Evidence row, control links and the status flip commit together, so a
+      // failure part-way cannot leave an orphan evidence record or a suggestion
+      // that is still pending but already promoted. The row is locked and its
+      // status re-checked so two concurrent approvals cannot both promote it.
       const controlIds = Array.isArray(pe.suggested_controls) ? pe.suggested_controls : [];
-      if (controlIds.length > 0) {
-        const validRows = await pool.query(
-          'SELECT id FROM framework_controls WHERE id = ANY($1::uuid[])',
-          [controlIds]
+      const removeWrittenFile = () => fs.promises.unlink(filePath).catch(() => {});
+      const client = await pool.connect();
+      let evidenceRecord;
+      let lostRace = false;
+      try {
+        await client.query('BEGIN');
+        const locked = await client.query(
+          'SELECT status FROM pending_evidence WHERE id = $1 AND organization_id = $2 FOR UPDATE',
+          [pendingId, orgId]
         );
-        for (const row of validRows.rows) {
-          await pool.query(
-            `INSERT INTO evidence_control_links (evidence_id, control_id, notes, organization_id)
-             SELECT $1, $2, $3, e.organization_id FROM evidence e WHERE e.id = $1
-             ON CONFLICT DO NOTHING`,
-            [evidenceRecord.id, row.id, `AI-suggested mapping (approved by user)`]
+        if (locked.rows.length === 0 || locked.rows[0].status !== 'pending') {
+          lostRace = true;
+          await client.query('ROLLBACK');
+        } else {
+          const evidenceIns = await client.query(
+            `INSERT INTO evidence (
+               organization_id, uploaded_by, file_name, file_path, file_size, mime_type,
+               description, tags, integrity_hash_sha256, evidence_version, retention_until,
+               integrity_verified_at
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, NOW())
+             RETURNING id, file_name, file_size, created_at`,
+            [
+              orgId, req.user.id, fileName, filePath, fileBody.length,
+              'application/json', description, tags, fileHash, retentionUntil
+            ]
           );
-        }
-      }
+          evidenceRecord = evidenceIns.rows[0];
 
-      // Mark pending record as approved
-      await pool.query(
-        `UPDATE pending_evidence
-         SET status = 'approved', reviewed_by = $2, reviewed_at = NOW(),
-             review_notes = $3, promoted_evidence_id = $4, updated_at = NOW()
-         WHERE id = $1`,
-        [pendingId, req.user.id, notes, evidenceRecord.id]
-      );
+          if (controlIds.length > 0) {
+            const validRows = await client.query(
+              'SELECT id FROM framework_controls WHERE id = ANY($1::uuid[])',
+              [controlIds]
+            );
+            for (const row of validRows.rows) {
+              await client.query(
+                `INSERT INTO evidence_control_links (evidence_id, control_id, notes, organization_id)
+                 SELECT $1, $2, $3, e.organization_id FROM evidence e WHERE e.id = $1
+                 ON CONFLICT DO NOTHING`,
+                [evidenceRecord.id, row.id, `AI-suggested mapping (approved by user)`]
+              );
+            }
+          }
+
+          await client.query(
+            `UPDATE pending_evidence
+             SET status = 'approved', reviewed_by = $2, reviewed_at = NOW(),
+                 review_notes = $3, promoted_evidence_id = $4, updated_at = NOW()
+             WHERE id = $1 AND status = 'pending'`,
+            [pendingId, req.user.id, notes, evidenceRecord.id]
+          );
+          await client.query('COMMIT');
+        }
+      } catch (txError) {
+        await client.query('ROLLBACK').catch(() => {});
+        await removeWrittenFile();
+        throw txError;
+      } finally {
+        client.release();
+      }
+      if (lostRace) {
+        await removeWrittenFile();
+        return res.status(409).json({ success: false, error: 'Cannot approve - this suggestion was already reviewed' });
+      }
 
       await auditService.logFromRequest(req, {
         eventType: 'pending_evidence_approved',

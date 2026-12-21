@@ -11,7 +11,7 @@ const mockUsers = {
   nobody: { id: 'aaaaaaaa-0000-4000-8000-000000000003', organization_id: ORG_A, permissions: [] }
 };
 
-jest.mock('../../src/config/database', () => ({ query: jest.fn() }));
+jest.mock('../../src/config/database', () => ({ query: jest.fn(), connect: jest.fn() }));
 // An existing directory, so the router's load-time mkdir is a no-op; nothing is written (fs.promises.writeFile is spied below).
 jest.mock('../../src/config/paths', () => ({ UPLOADS_DIR: require('os').tmpdir() }));
 jest.mock('../../src/middleware/auth', () => require('./_httpHarness').mockAuthModule(mockUsers));
@@ -27,6 +27,7 @@ const os = require('os');
 const path = require('path');
 const router = require('../../src/routes/pendingEvidence');
 const writeFile = jest.spyOn(fs.promises, 'writeFile').mockResolvedValue(undefined);
+const unlink = jest.spyOn(fs.promises, 'unlink').mockResolvedValue(undefined);
 
 const pool = require('../../src/config/database');
 const auditService = require('../../src/services/auditService');
@@ -43,6 +44,8 @@ const callsMatching = (pattern) => pool.query.mock.calls.filter((c) => pattern.t
 
 // One AI suggestion owned by ORG_A. The lookup honors the organization parameter.
 function installFakeDb() {
+  // The approval runs on a dedicated client; route it through the same fake.
+  pool.connect.mockImplementation(async () => ({ query: (...args) => pool.query(...args), release: jest.fn() }));
   pool.query.mockImplementation(async (sql, params = []) => {
     const q = String(sql);
     if (/SELECT \* FROM pending_evidence WHERE id = \$1 AND organization_id = \$2/.test(q)) {
@@ -51,6 +54,7 @@ function installFakeDb() {
         source_type: 'splunk', raw_payload: RAW_PAYLOAD, suggested_controls: [CONTROL_1], suggested_tags: ['splunk']
       }] : [] };
     }
+    if (/SELECT status FROM pending_evidence WHERE id = \$1 AND organization_id = \$2 FOR UPDATE/.test(q)) return { rows: [{ status: state.status }] };
     if (/^\s*INSERT INTO evidence \(/.test(q)) return { rows: [{ id: NEW_EVIDENCE, file_name: params[2], file_size: params[4], created_at: 'now' }] };
     if (/FROM framework_controls WHERE id = ANY/.test(q)) return { rows: [{ id: CONTROL_1 }] };
     if (/GROUP BY status/.test(q)) return { rows: params[0] === ORG_A ? [{ status: 'pending', count: 3 }, { status: 'approved', count: 1 }] : [] };
@@ -190,7 +194,7 @@ describe('pendingEvidence routes (AI suggestions that need human approval)', () 
       expect(insert[1]).toBe(mockUsers.writerA.id);
       expect(insert[2]).toMatch(/^Quarterly login review-\d{4}-\d{2}-\d{2}\.json$/);
       expect(insert[2]).not.toMatch(/[<>!]/);
-      expect(insert[8]).toBe(crypto.createHash('sha256').update(body).digest('hex'));
+      expect(insert[8]).toBe(crypto.createHash('sha384').update(body).digest('hex'));
 
       const [linkSql, linkParams] = callsMatching(/^\s*INSERT INTO evidence_control_links/)[0];
       expect(linkSql).toMatch(/SELECT \$1, \$2, \$3, e\.organization_id FROM evidence e WHERE e\.id = \$1/);
@@ -202,6 +206,54 @@ describe('pendingEvidence routes (AI suggestions that need human approval)', () 
       expect(auditService.logFromRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
         eventType: 'pending_evidence_approved', resourceId: PENDING_A
       }));
+    });
+
+    it('writes the evidence, links and status flip in one transaction and locks the row', async () => {
+      const res = await approve('writerA', {});
+      expect(res.status).toBe(200);
+      const sqls = pool.query.mock.calls.map(sqlOf).map((q) => q.trim().replace(/\s+/g, ' '));
+      const begin = sqls.indexOf('BEGIN');
+      const commit = sqls.indexOf('COMMIT');
+      expect(begin).toBeGreaterThan(-1);
+      expect(commit).toBeGreaterThan(begin);
+      expect(sqls.findIndex((q) => /FOR UPDATE$/.test(q))).toBeGreaterThan(begin);
+      const insertAt = sqls.findIndex((q) => /^INSERT INTO evidence \(/.test(q));
+      const updateAt = sqls.findIndex((q) => /^UPDATE pending_evidence SET status = 'approved'/.test(q));
+      expect(insertAt).toBeGreaterThan(begin);
+      expect(updateAt).toBeGreaterThan(insertAt);
+      expect(updateAt).toBeLessThan(commit);
+      expect(sqls[updateAt]).toMatch(/AND status = 'pending'/);
+    });
+
+    it('rolls back and removes the stored file when a write fails part-way', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const base = pool.query.getMockImplementation();
+      pool.query.mockImplementation(async (sql, params) => {
+        if (/^\s*INSERT INTO evidence_control_links/.test(String(sql))) throw new Error('link insert failed');
+        return base(sql, params);
+      });
+      const res = await approve('writerA', {});
+      expect(res.status).toBe(500);
+      expect(res.json).toEqual({ success: false, error: 'Failed to approve pending evidence' });
+      const sqls = pool.query.mock.calls.map((c) => sqlOf(c).trim());
+      expect(sqls).toContain('ROLLBACK');
+      expect(sqls).not.toContain('COMMIT');
+      expect(unlink).toHaveBeenCalledWith(writeFile.mock.calls[0][0]);
+      expect(auditService.logFromRequest).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 and creates no evidence when another approval wins the row lock', async () => {
+      const base = pool.query.getMockImplementation();
+      pool.query.mockImplementation(async (sql, params) => {
+        if (/FOR UPDATE/.test(String(sql))) return { rows: [{ status: 'approved' }] };
+        return base(sql, params);
+      });
+      const res = await approve('writerA', {});
+      expect(res.status).toBe(409);
+      expect(callsMatching(/^\s*(INSERT|UPDATE) /)).toHaveLength(0);
+      expect(pool.query.mock.calls.map((c) => sqlOf(c).trim())).toContain('ROLLBACK');
+      expect(unlink).toHaveBeenCalledWith(writeFile.mock.calls[0][0]);
+      expect(auditService.logFromRequest).not.toHaveBeenCalled();
     });
 
     it('rejects a suggestion without creating any evidence and audits the decision', async () => {
