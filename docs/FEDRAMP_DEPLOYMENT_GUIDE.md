@@ -270,6 +270,12 @@ or Qualys scanner appliance is on a private network sets
 unexpected response is recorded as a failed run, never as a sync with zero
 findings.
 
+SIEM forwarding destinations (Splunk HEC, Elastic, webhook and syslog) follow
+the same rule. Syslog over UDP, TCP and TLS refuses a private IP literal, and
+UDP resolves the destination once and sends to that checked address. Replies
+from SIEM endpoints are read up to a bound and never shown back to the user.
+`CONNECTOR_ALLOW_PRIVATE_HOSTS=true` also allows a private SIEM collector.
+
 ---
 
 ## 9. Continuous Authorization (ConMon)

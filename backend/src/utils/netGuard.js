@@ -101,6 +101,17 @@ function isPrivateAddress(address) {
   return true;
 }
 
+/**
+ * Refuse a private address written as an IP literal. Node skips a custom `lookup` when the host is
+ * already an address, so guardedLookup cannot see it; a name is still checked when it resolves at
+ * connect time. Call this before opening a raw socket to a tenant-supplied host.
+ */
+function assertPublicHostLiteral(host, { allowPrivateHosts = allowPrivate() } = {}) {
+  const bare = String(host === undefined || host === null ? '' : host).trim().replace(/^\[|\]$/g, '');
+  if (!net.isIP(bare)) return;
+  if (!allowPrivateHosts && isPrivateAddress(bare)) throw privateHostError();
+}
+
 function allowPrivate() {
   return String(process.env.CONNECTOR_ALLOW_PRIVATE_HOSTS || '').toLowerCase() === 'true';
 }
@@ -221,4 +232,23 @@ async function safeFetch(input, init = {}, { allowPrivateHosts = allowPrivate(),
   });
 }
 
-module.exports = { assertSafeUrl, isPrivateAddress, guardedLookup, safeFetch };
+/**
+ * Resolve a tenant-supplied host name for a non-HTTP client (SMTP) and return
+ * one checked address to connect to. The caller connects to that address, so
+ * the check and the connection cannot disagree (no second DNS lookup). Throws
+ * EPRIVATEHOST when any resolved address is private.
+ */
+async function resolvePinnedAddress(hostname, { lookup = dns.promises.lookup, allowPrivateHosts = allowPrivate() } = {}) {
+  const host = String(hostname || '').trim().replace(/^\[|\]$/g, '');
+  if (!host) throw privateHostError();
+  if (!allowPrivateHosts && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.internal'))) {
+    throw privateHostError();
+  }
+  const addresses = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await lookup(host, { all: true });
+  if (!addresses.length || (!allowPrivateHosts && addresses.some((entry) => isPrivateAddress(entry.address)))) {
+    throw privateHostError();
+  }
+  return { address: addresses[0].address, family: addresses[0].family };
+}
+
+module.exports = { assertSafeUrl, assertPublicHostLiteral, isPrivateAddress, guardedLookup, safeFetch, resolvePinnedAddress };
