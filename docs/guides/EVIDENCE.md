@@ -14,6 +14,11 @@ under management. It may carry PII, so classification is not optional.
 Supported: PDF, DOCX, DOC, TXT, MD, CSV. Files are stored outside the
 repository and hashed on upload for integrity verification.
 
+A .docx file is a compressed archive. ControlWeave refuses one that would
+expand to more than 50 MB of text and media, that contains more than 2,000
+internal parts, or whose text extraction takes longer than 20 seconds
+(HTTP 413 or 400). Re-save or split such a document before uploading it.
+
 Every item **must** be classified:
 
 | Field | Values |

@@ -16,6 +16,7 @@ const { createOrgRateLimiter } = require('../middleware/rateLimit');
 const { validateBody, requireFields, isUuid } = require('../middleware/validate');
 const { requireSod } = require('../middleware/sod');
 const { log, serializeError } = require('../utils/logger');
+const { extractDocxText } = require('../utils/docxText');
 const auditService = require('../services/auditService');
 const accessGovernance = require('../services/accessGovernanceService');
 const { decrypt } = require('../utils/encrypt');
@@ -63,8 +64,7 @@ async function extractDocumentText(file) {
     return (await pdfParse(file.buffer)).text;
   }
   if (ext === '.docx') {
-    const mammoth = require('mammoth');
-    return (await mammoth.extractRawText({ buffer: file.buffer })).value;
+    return (await extractDocxText(file.buffer)).value;
   }
   return file.buffer.toString('utf8');
 }
@@ -443,7 +443,10 @@ router.post('/rbac-documents', requirePermission('access_governance.manage'),
       let extractedText;
       try {
         extractedText = (await extractDocumentText(req.file) || '').trim();
-      } catch {
+      } catch (extractError) {
+        if (extractError && extractError.code === 'DOCX_REJECTED') {
+          return res.status(extractError.statusCode).json({ success: false, error: extractError.message });
+        }
         return res.status(400).json({ success: false, error: 'Could not extract text from the uploaded file' });
       }
       if (!extractedText) {

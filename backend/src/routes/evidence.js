@@ -15,6 +15,7 @@ const ragService = require('../services/orgRagService');
 const evidenceVersions = require('../services/evidenceVersionService');
 const aiSecurity = require('../utils/aiSecurity');
 const { log, serializeError } = require('../utils/logger');
+const { extractDocxText, verifyArchive } = require('../utils/docxText');
 const { isUuid } = require('../middleware/validate');
 const { UPLOADS_DIR } = require('../config/paths');
 
@@ -42,7 +43,7 @@ async function extractTextForRag(filePath, originalName) {
   try {
     if (ext === '.txt' || ext === '.md' || ext === '.csv') return readUploadTextFile(safeFilePath);
     if (ext === '.pdf') { const pdfParse = require('pdf-parse'); return (await pdfParse(readUploadBuffer(safeFilePath))).text; }
-    if (ext === '.doc' || ext === '.docx') { const mammoth = require('mammoth'); return (await mammoth.extractRawText({ path: safeFilePath })).value; }
+    if (ext === '.doc' || ext === '.docx') return (await extractDocxText(readUploadBuffer(safeFilePath))).value;
   } catch (err) {
     console.warn(`[evidence] RAG text extraction failed for ${ext || 'file'}: ${err.message}`);
     return '';
@@ -205,6 +206,34 @@ function createUploadReadStream(filePath) {
   const resolvedPath = resolveSafeUploadPath(filePath);
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- resolved path is constrained to the uploads directory.
   return fs.createReadStream(resolvedPath);
+}
+
+/**
+ * Synchronous guard for Word uploads: runs the bounded zip checks from
+ * utils/docxText.js (entry count, declared size, capped inflate) before the
+ * file is recorded. Returns the DocxRejectedError when the archive expands past
+ * the allowed size (HTTP 413), otherwise null. Malformed or non-zip files
+ * (including legacy binary .doc) are not rejected here, so they upload as they
+ * did before; text extraction for RAG stays non-blocking.
+ */
+function findDocxBomb(file) {
+  const ext = path.extname(String((file && file.originalname) || '')).toLowerCase();
+  if (ext !== '.docx' && ext !== '.doc') return null;
+  try {
+    verifyArchive(readUploadBuffer(file.path));
+  } catch (error) {
+    if (error && error.code === 'DOCX_REJECTED' && error.statusCode === 413) return error;
+  }
+  return null;
+}
+
+function rejectDocxBomb(file, res) {
+  const rejection = findDocxBomb(file);
+  if (!rejection) return false;
+  log('warn', 'evidence.docx_rejected', { fileSize: file.size, reason: rejection.message });
+  removeUploadFile(file.path);
+  res.status(rejection.statusCode).json({ success: false, error: rejection.message });
+  return true;
 }
 
 function removeUploadFile(filePath) {
@@ -378,6 +407,8 @@ router.post('/upload', createRateLimiter({ label: 'evidence-upload', windowMs: 6
     if (!req.file) {
       return res.status(400).json({ success: false, error: 'No file provided' });
     }
+
+    if (rejectDocxBomb(req.file, res)) return;
 
     const evidenceColumns = await getEvidenceColumns();
 
@@ -611,6 +642,12 @@ router.post('/bulk-upload', createRateLimiter({ label: 'evidence-bulk-upload', w
     try {
       const safeOriginalName = path.basename(String(file.originalname || 'evidence'));
       const ext = path.extname(safeOriginalName).toLowerCase();
+      const bulkRejection = findDocxBomb(file);
+      if (bulkRejection) {
+        log('warn', 'evidence.docx_rejected', { fileSize: file.size, reason: bulkRejection.message });
+        removeUploadFile(file.path);
+        return { success: false, file_name: file.originalname, status: bulkRejection.statusCode, error: bulkRejection.message };
+      }
       const integrityHash = await computeFileHash(file.path);
 
       // Synchronous file-content AI classification (so we can return results to caller)
@@ -722,6 +759,8 @@ router.post('/:id/versions',
     if (!req.file) {
       return res.status(400).json({ success: false, error: 'A replacement file is required' });
     }
+
+    if (rejectDocxBomb(req.file, res)) return;
 
     const integrityHash = await computeFileHash(req.file.path);
     const changeNote = typeof req.body.change_note === 'string'

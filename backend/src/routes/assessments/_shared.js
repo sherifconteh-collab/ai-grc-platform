@@ -12,6 +12,7 @@
 
 const multer = require('multer');
 const path = require('path');
+const { extractDocxText } = require('../../utils/docxText');
 const pool = require('../../config/database');
 const auditService = require('../../services/auditService');
 const { log } = require('../../utils/logger');
@@ -158,13 +159,13 @@ async function extractTemplateText(file) {
   } else if (ext === '.docx') {
     parser = 'mammoth';
     try {
-      const mammoth = require('mammoth');
-      const parsed = await mammoth.extractRawText({ buffer: file.buffer });
+      const parsed = await extractDocxText(file.buffer);
       text = String(parsed?.value || '');
       if (Array.isArray(parsed?.messages) && parsed.messages.length > 0) {
         warnings.push(`DOCX parser reported ${parsed.messages.length} warning(s).`);
       }
     } catch (error) {
+      if (error && error.code === 'DOCX_REJECTED') throw error;
       parser = 'binary-fallback';
       warnings.push(`DOCX parser fallback used: ${error.message}`);
       text = Buffer.from(file.buffer).toString('utf8');

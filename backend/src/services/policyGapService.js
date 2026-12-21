@@ -1,5 +1,6 @@
 // @tier: community
 const pool = require('../config/database');
+const { extractDocxText } = require('../utils/docxText');
 const { getLLMService } = require('./llmService');
 const { extractFamilyCode, NIST_CONTROL_FAMILIES } = require('./policyService');
 
@@ -15,11 +16,13 @@ const GAP_SEVERITIES = ['low', 'medium', 'high', 'critical'];
  * Extract text content from uploaded policy file
  * This is a simplified version - in production, use libraries like pdf-parse, mammoth, etc.
  */
-async function extractPolicyText(filePath, mimeType) {
+async function extractPolicyText(storedPath, mimeType) {
   const fs = require('fs');
   const path = require('path');
-  
+  const { resolveUploadPath } = require('../config/paths');
+
   try {
+    const filePath = resolveUploadPath(storedPath);
     // For text files, read directly
     if (mimeType === 'text/plain' || path.extname(filePath) === '.txt') {
       return fs.readFileSync(filePath, 'utf-8');
@@ -41,8 +44,7 @@ async function extractPolicyText(filePath, mimeType) {
     // For Word documents
     if (mimeType?.includes('word') || ['.doc', '.docx'].includes(path.extname(filePath))) {
       try {
-        const mammoth = require('mammoth');
-        const result = await mammoth.extractRawText({ path: filePath });
+        const result = await extractDocxText(fs.readFileSync(filePath));
         return result.value;
       } catch (error) {
         console.error('Word document parsing error:', error);
