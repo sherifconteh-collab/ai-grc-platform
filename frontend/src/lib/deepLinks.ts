@@ -32,6 +32,7 @@ export const recordLinks = {
   evidence: (id: string) => `/dashboard/evidence?open=${enc(id)}`,
   asset: (id: string) => `/dashboard/assets/${enc(id)}`,
   incident: (id: string) => `/dashboard/incidents?open=${enc(id)}`,
+  ticket: (id: string) => `/dashboard/tickets?ticket=${enc(id)}`,
   settings: (section: string) => `/dashboard/settings/${enc(section)}`,
   complianceOverview: () => '/dashboard/overview',
 };

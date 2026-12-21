@@ -19,6 +19,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { hasPermission } from '@/lib/access';
 import { StatusBadge, PriorityBadge, SlippageIndicator, POAM_STATUS_COLORS } from '@/components/poam/PoamStatusBadge';
 import PoamMilestones from '@/components/poam/PoamMilestones';
+import PoamNativeTicket from '@/components/poam/PoamNativeTicket';
 import PoamReviewPanel from '@/components/poam/PoamReviewPanel';
 import { remediationTerms } from '@/lib/poamTerminology';
 import { focusTarget } from '@/lib/focusTarget';
@@ -354,6 +355,8 @@ export default function PoamDetailPage() {
             )}
 
             <PoamMilestones poamItemId={id} canWrite={canWrite} onChange={load} />
+
+            <PoamNativeTicket poamItemId={id} canWrite={canWrite} />
 
             <section className="bg-white border border-gray-200 rounded-lg shadow-sm p-4 space-y-3">
               <h2 className="text-sm font-semibold text-gray-900">Progress</h2>
