@@ -20,6 +20,7 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 const llm = require('../services/llmService');
 const { authenticate, requirePermission } = require('../middleware/auth');
+const { isUuid } = require('../middleware/validate');
 const { requireSod } = require('../middleware/sod');
 const { log } = require('../utils/logger');
 const rateLimit = require('express-rate-limit');
@@ -1706,14 +1707,13 @@ router.post('/engagements/:id/pbc/auto-create', requirePermission('assessments.w
       return res.status(404).json({ success: false, error: 'No matching procedures found' });
     }
 
-    if (frameworkCodes.length > 0) {
-      const outsideScope = procedureRows.rows.find((row) => !frameworkCodes.includes(String(row.framework_code)));
-      if (outsideScope) {
-        return res.status(400).json({
-          success: false,
-          error: `Procedure ${outsideScope.procedure_id || outsideScope.id} is outside engagement framework scope`
-        });
-      }
+    // An empty effective scope denies every procedure; it never means "no limit".
+    const outsideScope = procedureRows.rows.find((row) => !frameworkCodes.includes(String(row.framework_code)));
+    if (outsideScope) {
+      return res.status(400).json({
+        success: false,
+        error: `Procedure ${outsideScope.procedure_id || outsideScope.id} is outside engagement framework scope`
+      });
     }
 
     const existingRows = await pool.query(
@@ -2085,6 +2085,40 @@ router.post(
   }
 );
 
+
+/** Finding links must stay inside the authorized engagement and its framework scope. */
+async function validateFindingReferences(orgId, engagement, references) {
+  const { related_pbc_request_id: pbcId, related_workpaper_id: workpaperId, control_id: controlId } = references;
+  for (const [field, value] of Object.entries(references)) {
+    if (value !== undefined && value !== null && value !== '' && !isUuid(value)) return `${field} must be a UUID or null`;
+  }
+  if (pbcId) {
+    const result = await pool.query(
+      'SELECT id FROM audit_pbc_requests WHERE id = $1 AND organization_id = $2 AND engagement_id = $3',
+      [pbcId, orgId, engagement.id]
+    );
+    if (!result.rows.length) return 'related_pbc_request_id must reference a PBC request in this engagement';
+  }
+  if (workpaperId) {
+    const result = await pool.query(
+      'SELECT id FROM audit_workpapers WHERE id = $1 AND organization_id = $2 AND engagement_id = $3',
+      [workpaperId, orgId, engagement.id]
+    );
+    if (!result.rows.length) return 'related_workpaper_id must reference a workpaper in this engagement';
+  }
+  if (controlId) {
+    const frameworkCodes = await resolveEngagementFrameworkCodes(orgId, engagement);
+    if (!frameworkCodes.length) return 'control_id must reference a control in the engagement framework scope';
+    const result = await pool.query(
+      `SELECT fc.id FROM framework_controls fc JOIN frameworks f ON f.id = fc.framework_id
+       WHERE fc.id = $1 AND f.code = ANY($2::text[])`,
+      [controlId, frameworkCodes]
+    );
+    if (!result.rows.length) return 'control_id must reference a control in the engagement framework scope';
+  }
+  return null;
+}
+
 // ============================================================
 // POST /api/v1/assessments/engagements/:id/findings/ai-draft
 // AI-generate a finding draft and optionally persist
@@ -2119,6 +2153,11 @@ router.post(
       if (procedureCheck.error) {
         return res.status(procedureCheck.error.status).json({ success: false, error: procedureCheck.error.message });
       }
+
+      const referenceError = await validateFindingReferences(req.user.organization_id, engagement, {
+        related_pbc_request_id, related_workpaper_id, control_id: procedureCheck.derivedControlId
+      });
+      if (referenceError) return res.status(400).json({ success: false, error: referenceError });
 
       const resolvedIssueSummary = normalizeNullableText(issue_summary)
         || normalizeNullableText(procedureCheck.procedure?.description)
@@ -2815,6 +2854,11 @@ router.post('/engagements/:id/findings', requirePermission('assessments.write'),
       return res.status(400).json({ success: false, error: 'owner_user_id must reference an active user in this organization' });
     }
 
+    const referenceError = await validateFindingReferences(req.user.organization_id, engagement, {
+      related_pbc_request_id, related_workpaper_id, control_id
+    });
+    if (referenceError) return res.status(400).json({ success: false, error: referenceError });
+
     const inserted = await pool.query(
       `INSERT INTO audit_findings (
          organization_id, engagement_id, related_pbc_request_id, related_workpaper_id, control_id,
@@ -2910,6 +2954,11 @@ router.patch('/engagements/:id/findings/:findingId', requirePermission('assessme
     if (owner_user_id !== undefined && !(await ensureOrgUser(req.user.organization_id, owner_user_id))) {
       return res.status(400).json({ success: false, error: 'owner_user_id must reference an active user in this organization' });
     }
+
+    const referenceError = await validateFindingReferences(req.user.organization_id, access.engagement, {
+      related_pbc_request_id, related_workpaper_id, control_id
+    });
+    if (referenceError) return res.status(400).json({ success: false, error: referenceError });
 
     const updates = [];
     const params = [req.user.organization_id, access.engagement.id, access.childId];
@@ -3039,7 +3088,12 @@ router.post('/engagements/:id/signoffs', requirePermission('assessments.write'),
         error: 'comments are required for auditor_firm_recommendation sign-off'
       });
     }
-    if (!(await ensureOrgUser(req.user.organization_id, signed_by || req.user.id))) {
+    // A sign-off is the signer's own attestation: it is recorded for the
+    // signed-in user, so a body value naming someone else is refused.
+    if (signed_by !== null && signed_by !== undefined && String(signed_by) !== String(req.user.id)) {
+      return res.status(400).json({ success: false, error: 'signed_by is the signed-in user and cannot name someone else' });
+    }
+    if (!(await ensureOrgUser(req.user.organization_id, req.user.id))) {
       return res.status(400).json({ success: false, error: 'signed_by must reference an active user in this organization' });
     }
 
@@ -3055,7 +3109,7 @@ router.post('/engagements/:id/signoffs', requirePermission('assessments.write'),
         String(signoff_type),
         String(status),
         comments ? String(comments) : null,
-        signed_by || req.user.id
+        req.user.id
       ]
     );
 
