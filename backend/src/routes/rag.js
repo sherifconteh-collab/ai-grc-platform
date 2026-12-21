@@ -10,6 +10,7 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { extractDocxText } = require('../utils/docxText');
 const { authenticate, requireTier, requirePermission } = require('../middleware/auth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { log } = require('../utils/logger');
@@ -64,8 +65,7 @@ async function extractText(filePath, originalName) {
   }
 
   if (ext === '.doc' || ext === '.docx') {
-    const mammoth = require('mammoth');
-    const result = await mammoth.extractRawText({ path: filePath });
+    const result = await extractDocxText(fs.readFileSync(filePath));
     return result.value;
   }
 
@@ -108,6 +108,9 @@ router.post('/index', upload.single('file'), async (req, res) => {
 
     res.json({ success: true, data: result });
   } catch (err) {
+    if (err && err.code === 'DOCX_REJECTED') {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     log('error', 'rag.index.failed', { error: err.message, orgId: organizationId });
     res.status(500).json({ error: 'Failed to index document' });
   } finally {

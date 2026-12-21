@@ -1012,6 +1012,9 @@ router.post(
         client.release();
       }
     } catch (error) {
+      if (error && error.code === 'DOCX_REJECTED') {
+        return res.status(error.statusCode).json({ success: false, error: error.message });
+      }
       log('error', 'upload_audit_template_error', { error: error?.message || String(error) });
       res.status(500).json({ success: false, error: 'Failed to upload audit template' });
     }

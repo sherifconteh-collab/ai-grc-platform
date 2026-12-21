@@ -1,5 +1,6 @@
 // @tier: community
 const pool = require('../config/database');
+const { extractDocxText } = require('../utils/docxText');
 const { getLLMService } = require('./llmService');
 const { extractFamilyCode, NIST_CONTROL_FAMILIES } = require('./policyService');
 
@@ -41,8 +42,7 @@ async function extractPolicyText(filePath, mimeType) {
     // For Word documents
     if (mimeType?.includes('word') || ['.doc', '.docx'].includes(path.extname(filePath))) {
       try {
-        const mammoth = require('mammoth');
-        const result = await mammoth.extractRawText({ path: filePath });
+        const result = await extractDocxText(fs.readFileSync(filePath));
         return result.value;
       } catch (error) {
         console.error('Word document parsing error:', error);

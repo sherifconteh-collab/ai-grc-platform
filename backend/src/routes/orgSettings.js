@@ -6,6 +6,7 @@ const multer = require('multer');
 const router = express.Router();
 const pool = require('../config/database');
 const auditService = require('../services/auditService');
+const { extractDocxText } = require('../utils/docxText');
 const llm = require('../services/llmService');
 const { authenticate, requirePermission } = require('../middleware/auth');
 const { requireSod } = require('../middleware/sod');
@@ -542,13 +543,13 @@ async function extractReportText(file) {
   } else if (ext === '.docx') {
     parser = 'mammoth';
     try {
-      const mammoth = require('mammoth');
-      const parsed = await mammoth.extractRawText({ buffer: file.buffer });
+      const parsed = await extractDocxText(file.buffer);
       text = normalizeText(parsed?.value || '');
       if (Array.isArray(parsed?.messages) && parsed.messages.length > 0) {
         warnings.push(`DOCX parser reported ${parsed.messages.length} warning(s).`);
       }
     } catch (err) {
+      if (err && err.code === 'DOCX_REJECTED') throw err;
       parser = 'binary-fallback';
       warnings.push(`DOCX parsing fallback used: ${err.message}`);
       text = normalizeText(Buffer.from(file.buffer).toString('utf8'));
@@ -1221,10 +1222,11 @@ router.post(
       });
     } catch (err) {
       console.error('Upload content pack draft error:', err);
-      const status = err.status || 500;
+      const docxRejected = err && err.code === 'DOCX_REJECTED';
+      const status = err.status || (docxRejected ? err.statusCode : 500);
       res.status(status).json({
         success: false,
-        error: 'Failed to create content pack draft',
+        error: docxRejected ? err.message : 'Failed to create content pack draft',
         ...(err.payload ? { details: err.payload } : {})
       });
     } finally {
