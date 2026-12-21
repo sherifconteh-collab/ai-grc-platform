@@ -1,14 +1,22 @@
 // @tier: enterprise
 'use strict';
 
-const https = require('https');
-const http = require('http');
 const crypto = require('crypto');
 const dgram = require('dgram');
 const net = require('net');
 const tls = require('tls');
 const pool = require('../config/database');
 const { encrypt, decrypt } = require('../utils/encrypt');
+const { safeFetch, guardedLookup, assertPublicHostLiteral, resolvePinnedAddress } = require('../utils/netGuard');
+
+// Cap on how much of an endpoint's reply is read, and the request timeout.
+const MAX_RESPONSE_BYTES = 64 * 1024;
+const HTTP_TIMEOUT_MS = 10000;
+
+/** Strip CR/LF and other control characters so a field cannot start a new syslog line. */
+function syslogField(value) {
+  return String(value === undefined || value === null ? '' : value).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
+}
 
 function toPlainObject(value) {
   if (!value) return {};
@@ -194,25 +202,47 @@ async function sendToWebhook(cfg, eventType, payload) {
   return httpPost(cfg.endpoint_url, body, headers);
 }
 
-function sendToSyslog(cfg, eventType, payload) {
+async function sendToSyslog(cfg, eventType, payload) {
+  const destination = await resolvePinnedAddress(cfg.syslog_host || 'localhost');
   return new Promise((resolve, reject) => {
-    const msg = `<134>${new Date().toISOString()} controlweave ${eventType} ${JSON.stringify(payload)}\n`;
+    // JSON.stringify escapes line breaks inside the payload; the event type is
+    // caller-supplied text, so it is cleaned before it joins the line.
+    const msg = `<134>${new Date().toISOString()} controlweave ${syslogField(eventType)} ${syslogField(JSON.stringify(payload))}\n`;
     const buf = Buffer.from(msg, 'utf8');
     const host = cfg.syslog_host || 'localhost';
     const port = cfg.syslog_port || 514;
     const proto = cfg.syslog_protocol || 'udp';
 
+    // guardedLookup is not consulted for an IP literal, so refuse a private literal here.
+    try {
+      assertPublicHostLiteral(host);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    // guardedLookup resolves the host when the socket connects and refuses a
+    // private address, the same pinned check the HTTP destinations use.
     if (proto === 'udp') {
-      const client = dgram.createSocket('udp4');
-      client.send(buf, port, host, (err) => {
-        client.close();
+      // The local wildcard bind must use Node's normal lookup; the destination
+      // was resolved and validated above and is sent as an IP without another lookup.
+      const client = dgram.createSocket(destination.family === 6 ? 'udp6' : 'udp4');
+      let settled = false;
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { client.close(); } catch {}
         if (err) reject(err); else resolve('sent');
-      });
+      };
+      const timer = setTimeout(() => finish(new Error('syslog UDP timeout')), 5000);
+      client.once('error', finish);
+      try { client.send(buf, port, destination.address, finish); } catch (err) { finish(err); }
       return;
     }
 
     if (proto === 'tls') {
-      const socket = tls.connect({ host, port, servername: host }, () => {
+      const socket = tls.connect({ host, port, servername: host, lookup: guardedLookup }, () => {
         socket.write(buf, () => { socket.end(); resolve('sent'); });
       });
       socket.on('error', reject);
@@ -220,42 +250,47 @@ function sendToSyslog(cfg, eventType, payload) {
       return;
     }
 
-    {
-      const socket = net.createConnection(port, host, () => {
-        socket.write(buf, () => { socket.end(); resolve('sent'); });
-      });
-      socket.on('error', reject);
-      socket.setTimeout(5000, () => { socket.destroy(); reject(new Error('syslog TCP timeout')); });
-    }
+    const socket = net.createConnection({ host, port, lookup: guardedLookup }, () => {
+      socket.write(buf, () => { socket.end(); resolve('sent'); });
+    });
+    socket.on('error', reject);
+    socket.setTimeout(5000, () => { socket.destroy(); reject(new Error('syslog TCP timeout')); });
   });
 }
 
 // ─── HTTP helper ──────────────────────────────────────────────────────────────
 
-function httpPost(url, body, headers) {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const lib = parsed.protocol === 'https:' ? https : http;
-    const options = {
-      hostname: parsed.hostname,
-      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-      path: parsed.pathname + parsed.search,
-      method: 'POST',
-      headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
-    };
-    const req = lib.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => {
-        if (res.statusCode >= 400) reject(new Error(`HTTP ${res.statusCode}: ${data.slice(0, 200)}`));
-        else resolve(data);
-      });
-    });
-    req.on('error', reject);
-    req.setTimeout(10000, () => { req.destroy(new Error('Request timeout')); });
-    req.write(body);
-    req.end();
-  });
+/**
+ * POST to a tenant-configured endpoint through the SSRF guard. The endpoint's
+ * reply is drained (bounded) but never returned: the caller only learns that
+ * the request was accepted, so a tenant cannot read internal responses.
+ */
+async function httpPost(url, body, headers) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('Request timeout')), HTTP_TIMEOUT_MS);
+  try {
+    const response = await safeFetch(url, { method: 'POST', headers, body, signal: controller.signal });
+    await drainBounded(response);
+    if (response.status >= 400) throw new Error(`HTTP ${response.status}`);
+    return `HTTP ${response.status}`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function drainBounded(response) {
+  if (!response.body) return;
+  const reader = response.body.getReader();
+  let total = 0;
+  try {
+    while (total < MAX_RESPONSE_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      total += value.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 
 // ─── Test connectivity ────────────────────────────────────────────────────────
@@ -276,6 +311,8 @@ async function forwardEventDirect(cfg, eventType, payload) {
 }
 
 module.exports = {
+  syslogField,
+  forwardEventDirect,
   listSiemConfigs,
   getSiemConfig,
   saveSiemConfig,
