@@ -876,6 +876,20 @@ function cmdbResource(routePath: string) {
 export type AssetControlComplianceStatus =
   | 'compliant' | 'partial' | 'non_compliant' | 'not_applicable';
 
+// Client for backend routes/cmdbImport.js — bulk asset import and inventory
+// export, mounted at /api/v1/cmdb/import. Named after the route module it
+// covers; also reachable as cmdbAPI.bulk.
+export const cmdbImportAPI = {
+  template:  ()                  => api.get('/cmdb/import/template', { responseType: 'blob' }),
+  exportCsv: (category?: string) => api.get('/cmdb/import/export', {
+               params: category ? { category } : undefined,
+               responseType: 'blob',
+             }),
+  // analyze is a dry run: it writes nothing and returns a per-row verdict.
+  analyze:   (csv: string)                   => api.post('/cmdb/import/analyze', { csv }),
+  commit:    (csv: string, category: string) => api.post('/cmdb/import/commit', { csv, category }),
+};
+
 export const cmdbAPI = {
   hardware:        cmdbResource("hardware"),
   software:        cmdbResource("software"),
@@ -883,6 +897,7 @@ export const cmdbAPI = {
   serviceAccounts: cmdbResource("service-accounts"),
   environments:    cmdbResource("environments"),
   passwordVaults:  cmdbResource("password-vaults"),
+  bulk:            cmdbImportAPI,
   allAssets:       (search?: string) => api.get('/cmdb/assets', { params: search ? { search } : undefined }),
   relationships: {
     getByAsset: (assetId: string)                     => api.get('/cmdb/relationships', { params: { asset_id: assetId } }),
