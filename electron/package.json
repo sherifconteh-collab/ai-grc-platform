@@ -131,6 +131,7 @@
   "overrides": {
     "@xmldom/xmldom": ">=0.8.15",
     "plist": {
+      ".": "^5.0.1",
       "@xmldom/xmldom": ">=0.8.15 <0.9.0"
     },
     "ip-address": ">=10.2.0",
@@ -140,7 +141,13 @@
     "fast-uri": ">=3.1.8",
     "undici": ">=8.0.0",
     "app-builder-lib": {
-      "@electron/get": "^5.1.0"
+      "@electron/get": "^5.1.0",
+      "semver": "^7.8.6"
+    },
+    "tar": "^8.1.12",
+    "electron-updater": {
+      ".": "$electron-updater",
+      "semver": "^7.8.6"
     }
   },
   "dependencies": {
@@ -155,7 +162,7 @@
     "@embedded-postgres/windows-x64": "17.9.0-beta.17"
   },
   "devDependencies": {
-    "electron": "45.0.0",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0"
   }
 }
