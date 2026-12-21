@@ -16,11 +16,13 @@ const GAP_SEVERITIES = ['low', 'medium', 'high', 'critical'];
  * Extract text content from uploaded policy file
  * This is a simplified version - in production, use libraries like pdf-parse, mammoth, etc.
  */
-async function extractPolicyText(filePath, mimeType) {
+async function extractPolicyText(storedPath, mimeType) {
   const fs = require('fs');
   const path = require('path');
-  
+  const { resolveUploadPath } = require('../config/paths');
+
   try {
+    const filePath = resolveUploadPath(storedPath);
     // For text files, read directly
     if (mimeType === 'text/plain' || path.extname(filePath) === '.txt') {
       return fs.readFileSync(filePath, 'utf-8');

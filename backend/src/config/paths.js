@@ -9,4 +9,16 @@ const UPLOADS_DIR = process.env.UPLOADS_DIR
   ? path.resolve(process.env.UPLOADS_DIR)
   : path.join(__dirname, '../../uploads');
 
-module.exports = { UPLOADS_DIR };
+/**
+ * Resolve a stored upload path and refuse one that points outside UPLOADS_DIR,
+ * so a path read back from a request or a database row cannot reach other files.
+ */
+function resolveUploadPath(filePath) {
+  const resolved = path.resolve(String(filePath || ''));
+  if (!filePath || !resolved.startsWith(`${UPLOADS_DIR}${path.sep}`)) {
+    throw new Error('File path is outside the uploads directory');
+  }
+  return resolved;
+}
+
+module.exports = { UPLOADS_DIR, resolveUploadPath };

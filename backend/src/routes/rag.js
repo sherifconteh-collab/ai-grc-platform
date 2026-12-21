@@ -15,7 +15,7 @@ const { authenticate, requireTier, requirePermission } = require('../middleware/
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { log } = require('../utils/logger');
 const ragService = require('../services/orgRagService');
-const { UPLOADS_DIR } = require('../config/paths');
+const { UPLOADS_DIR, resolveUploadPath } = require('../config/paths');
 
 router.use(authenticate);
 router.use(requireTier('enterprise'));
@@ -50,8 +50,9 @@ const upload = multer({
 // ---------------------------------------------------------------------------
 // Text extraction helpers
 // ---------------------------------------------------------------------------
-async function extractText(filePath, originalName) {
+async function extractText(uploadedPath, originalName) {
   const ext = path.extname(originalName).toLowerCase();
+  const filePath = resolveUploadPath(uploadedPath);
 
   if (ext === '.txt' || ext === '.md' || ext === '.csv') {
     return fs.readFileSync(filePath, 'utf8');
