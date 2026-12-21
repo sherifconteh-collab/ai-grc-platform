@@ -260,7 +260,6 @@ async function ensureOrgAuditorUser(organizationId, userId) {
 
 async function resolveEngagementFrameworkCodes(organizationId, engagement) {
   const directCodes = parseFrameworkCodes(engagement?.framework_codes || []);
-  if (directCodes.length > 0) return directCodes;
 
   const orgFrameworks = await pool.query(
     `SELECT f.code
@@ -269,7 +268,10 @@ async function resolveEngagementFrameworkCodes(organizationId, engagement) {
      WHERE of2.organization_id = $1`,
     [organizationId]
   );
-  return orgFrameworks.rows.map((row) => String(row.code || '').trim()).filter(Boolean);
+  const adoptedCodes = orgFrameworks.rows.map((row) => String(row.code || '').trim()).filter(Boolean);
+  // Revalidate stored overrides after adoption changes. An empty intersection
+  // stays empty; it must never fall back to the full catalog or org scope.
+  return directCodes.length ? directCodes.filter((code) => adoptedCodes.includes(code)) : adoptedCodes;
 }
 
 async function getAssessmentProcedureById(procedureId) {
@@ -312,7 +314,8 @@ async function assertProcedureAllowedForEngagement(organizationId, engagement, p
     };
   }
   const frameworkCodes = await resolveEngagementFrameworkCodes(organizationId, engagement);
-  if (frameworkCodes.length > 0 && !frameworkCodes.includes(String(procedure.framework_code))) {
+  // An empty effective scope denies every procedure; it never means "no limit".
+  if (!frameworkCodes.includes(String(procedure.framework_code))) {
     return {
       error: {
         status: 400,
