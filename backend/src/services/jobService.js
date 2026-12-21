@@ -6,6 +6,7 @@ const pool = require('../config/database');
 const { processPendingWebhookDeliveries } = require('./webhookService');
 const { generateReportFile } = require('./scheduledReportService');
 const { sendReportEmail } = require('./emailService');
+const { validateRecipients } = require('./reportRecipientPolicy');
 const { log, serializeError } = require('../utils/logger');
 const { BASELINE_SCOPE_PREDICATE } = require('./baselineScope');
 const { UPLOADS_DIR } = require('../config/paths');
@@ -357,24 +358,55 @@ async function runScheduledReport({ scheduledReportId, organizationId }) {
 
   let delivered = false;
   let deliveryError = null;
+
+  // #941: re-validate the stored recipients at send time. A list that was
+  // valid when saved can stop satisfying the policy (recipient left the org,
+  // allow-list narrowed), and the route checks cannot cover rows written
+  // before this change. Fail closed: a disallowed recipient blocks the whole
+  // delivery — silently dropping addresses would hide a misdelivery, and
+  // delivering to a disallowed address would breach the policy.
+  let allowedRecipients = [];
   try {
-    const file = await generateReportFile({
-      organizationId,
-      orgName: report.organization_name,
-      reportType: report.report_type,
-      format: report.format
-    });
-    delivered = await sendReportEmail({
-      orgId: organizationId,
-      recipients: report.recipients,
-      subject: `ControlWeave scheduled report: ${report.name}`,
-      reportName: report.name,
-      attachment: file
-    });
+    let storedRecipients = report.recipients;
+    if (typeof storedRecipients === 'string') {
+      try {
+        storedRecipients = JSON.parse(storedRecipients);
+      } catch (err) {
+        storedRecipients = [storedRecipients];
+      }
+    }
+    const validation = await validateRecipients(pool, organizationId, storedRecipients || []);
+    if (validation.rejected.length > 0) {
+      const rejected = validation.rejected.map((r) => r.email || 'invalid recipient').join(', ');
+      throw new Error(`Recipients must belong to your organization unless their domain is allow-listed: ${rejected}`);
+    }
+    allowedRecipients = validation.allowed;
   } catch (error) {
     deliveryError = error.message;
-    log('error', 'scheduled_report.run_failed', { scheduledReportId, error: error.message });
+    log('error', 'scheduled_report.recipients_rejected', { scheduledReportId, error: error.message });
   }
+
+  if (!deliveryError) {
+    try {
+      const file = await generateReportFile({
+        organizationId,
+        orgName: report.organization_name,
+        reportType: report.report_type,
+        format: report.format
+      });
+      delivered = await sendReportEmail({
+        orgId: organizationId,
+        recipients: allowedRecipients,
+        subject: `ControlWeave scheduled report: ${report.name}`,
+        reportName: report.name,
+        attachment: file
+      });
+    } catch (error) {
+      deliveryError = error.message;
+      log('error', 'scheduled_report.run_failed', { scheduledReportId, error: error.message });
+    }
+  }
+
 
   await pool.query(
     'UPDATE scheduled_reports SET last_run_at = NOW(), next_run_at = $2 WHERE id = $1',

@@ -15,6 +15,13 @@ const { encrypt, decrypt } = require('../utils/encrypt');
 const { isStripeConfigured, cancelSubscriptionNow } = require('../services/stripeService');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const emailService = require('../services/emailService');
+const {
+  ALLOWED_EXTERNAL_REPORT_DOMAINS_KEY,
+  MAX_ALLOWED_DOMAINS,
+  isValidDomain,
+  parseAllowedDomains,
+  getAllowedExternalReportDomains
+} = require('../services/reportRecipientPolicy');
 
 router.use(authenticate);
 
@@ -1945,6 +1952,72 @@ router.post('/smtp/test', orgSettingsRateLimiter, requirePermission('settings.ma
   } catch (error) {
     console.error('Org settings SMTP test error:', error);
     res.status(500).json({ success: false, error: 'SMTP test failed' });
+  }
+});
+
+// ==================== SCHEDULED REPORT RECIPIENT DOMAINS (org-level) ====================
+// #941: scheduled reports may only go to org users, unless an admin allow-lists
+// external domains here. Stored as one organization_settings row
+// (allowed_external_report_domains, JSON array of domains, not encrypted).
+// No row means an empty allow-list: org users only.
+
+// GET /api/v1/settings/report-recipients — returns the org's allow-list (default empty)
+router.get('/report-recipients', orgSettingsRateLimiter, requirePermission('settings.manage'), async (req, res) => {
+  try {
+    const domains = await getAllowedExternalReportDomains(pool, req.user.organization_id);
+    res.json({ success: true, data: { allowed_external_domains: domains } });
+  } catch (error) {
+    console.error('Org settings get report recipients error:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch report recipient domains' });
+  }
+});
+
+// PUT /api/v1/settings/report-recipients — save the org's allow-list
+router.put('/report-recipients', orgSettingsRateLimiter, requirePermission('settings.manage'), async (req, res) => {
+  try {
+    const orgId = req.user.organization_id;
+    const { allowed_external_domains } = req.body || {};
+
+    if (allowed_external_domains !== undefined && !Array.isArray(allowed_external_domains)) {
+      return res.status(400).json({ success: false, error: 'allowed_external_domains must be an array of domains' });
+    }
+    const supplied = allowed_external_domains || [];
+    if (supplied.length > MAX_ALLOWED_DOMAINS) {
+      return res.status(400).json({ success: false, error: `allowed_external_domains must contain at most ${MAX_ALLOWED_DOMAINS} domains` });
+    }
+    // Reject invalid entries instead of silently dropping them: an admin
+    // must know a domain they typed did not take effect.
+    const invalid = supplied.filter((domain) => !isValidDomain(domain));
+    if (invalid.length > 0) {
+      return res.status(400).json({ success: false, error: `Invalid domains: ${invalid.join(', ')}` });
+    }
+    const domains = parseAllowedDomains(supplied);
+
+    if (domains.length === 0) {
+      await pool.query(
+        'DELETE FROM organization_settings WHERE organization_id = $1 AND setting_key = $2',
+        [orgId, ALLOWED_EXTERNAL_REPORT_DOMAINS_KEY]
+      );
+    } else {
+      await pool.query(`
+        INSERT INTO organization_settings (organization_id, setting_key, setting_value, is_encrypted, updated_at)
+        VALUES ($1, $2, $3, false, NOW())
+        ON CONFLICT (organization_id, setting_key)
+        DO UPDATE SET setting_value = $3, is_encrypted = false, updated_at = NOW()
+      `, [orgId, ALLOWED_EXTERNAL_REPORT_DOMAINS_KEY, JSON.stringify(domains)]);
+    }
+
+    await auditService.logFromRequest(req, {
+      eventType: 'report_recipient_domains_updated',
+      resourceType: 'settings',
+      resourceId: orgId,
+      details: { updated_by: req.user.email, allowed_external_domains: domains }
+    }).catch(() => {});
+
+    res.json({ success: true, message: 'Report recipient domains saved.', data: { allowed_external_domains: domains } });
+  } catch (error) {
+    console.error('Org settings update report recipients error:', error);
+    res.status(500).json({ success: false, error: 'Failed to save report recipient domains' });
   }
 });
 

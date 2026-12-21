@@ -457,6 +457,7 @@ const aiRoutes = require('./routes/ai');
 const orgSettingsRoutes = safeRequire('./routes/orgSettings');
 const assessmentsRoutes = require('./routes/assessments');
 const reportsRoutes = safeRequire('./routes/reports');
+const scheduledReportsRoutes = safeRequire('./routes/scheduledReports');
 const notificationsRoutes = require('./routes/notifications');
 const splunkRoutes = safeRequire('./routes/splunk');
 const vulnerabilitiesRoutes = safeRequire('./routes/vulnerabilities');
@@ -560,6 +561,8 @@ if (serviceAccountsRoutes) app.use('/api/service-accounts', serviceAccountsRoute
 app.use('/api/v1/ai', aiRoutes);
 if (orgSettingsRoutes) app.use('/api/v1/settings', orgSettingsRoutes);
 app.use('/api/v1/assessments', assessmentsRoutes);
+// Mounted before the reports router so /reports/scheduled resolves here.
+if (scheduledReportsRoutes) app.use('/api/v1/reports/scheduled', scheduledReportsRoutes);
 if (reportsRoutes) app.use('/api/v1/reports', reportsRoutes);
 app.use('/api/v1/notifications', notificationsRoutes);
 if (integrationsHubRoutes) app.use('/api/v1/integrations-hub', integrationsHubRoutes);
