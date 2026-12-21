@@ -2,6 +2,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import MonitoringPolicies from '@/components/monitoring/MonitoringPolicies';
 import DashboardLayout from '@/components/DashboardLayout';
 import { pendingControlAssessmentsAPI } from '@/lib/api';
 import { format } from 'date-fns';
@@ -26,6 +27,10 @@ interface PendingControlAssessment {
   reviewed_at: string | null;
   review_notes: string | null;
   created_at: string;
+  updated_at: string;
+  monitoring_run_id: string | null;
+  evidence_ids: string[];
+  provenance: { provider?:string; model?:string; policy_version?:number; evidence_digest?:string; collected_at?:string };
 }
 
 type FilterStatus = 'pending' | 'approved' | 'rejected';
@@ -82,6 +87,7 @@ export default function PendingControlAssessmentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [scanLoading, setScanLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [poamInputs,setPoamInputs]=useState<Record<string,string>>({});
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
 
   const loadItems = useCallback(async () => {
@@ -116,7 +122,7 @@ export default function PendingControlAssessmentsPage() {
   const handleApprove = async (id: string) => {
     setActionLoading(id);
     try {
-      await pendingControlAssessmentsAPI.approve(id, noteInputs[id] || undefined);
+      await pendingControlAssessmentsAPI.approve(id, noteInputs[id] || undefined, items.find(item => item.id === id)?.updated_at, poamInputs[id]);
       await loadItems();
     } catch {
       setError('Failed to approve this status change — you may need auditor/admin access if it sets status to Verified.');
@@ -128,7 +134,7 @@ export default function PendingControlAssessmentsPage() {
   const handleReject = async (id: string) => {
     setActionLoading(`reject-${id}`);
     try {
-      await pendingControlAssessmentsAPI.reject(id, noteInputs[id] || undefined);
+      await pendingControlAssessmentsAPI.reject(id, noteInputs[id] || undefined, items.find(item => item.id === id)?.updated_at);
       await loadItems();
     } catch {
       setError('Failed to reject this suggestion.');
@@ -142,7 +148,7 @@ export default function PendingControlAssessmentsPage() {
   return (
     <DashboardLayout>
       <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">AI Control Assessments</h1>
             <p className="text-sm text-gray-500 mt-1">
@@ -159,6 +165,8 @@ export default function PendingControlAssessmentsPage() {
             </button>
           )}
         </div>
+
+        <MonitoringPolicies />
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
@@ -201,9 +209,9 @@ export default function PendingControlAssessmentsPage() {
           <div className="space-y-4">
             {items.map(item => (
               <div key={item.id} className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
                       <StatusBadge status={item.status} />
                       <ConfidenceBadge score={item.ai_confidence} />
                       <span className="text-xs text-gray-400 capitalize">{item.source_type.replace(/_/g, ' ')}</span>
@@ -216,6 +224,7 @@ export default function PendingControlAssessmentsPage() {
                       <StatusTransition from={item.current_status} to={item.ai_suggested_status} />
                     </div>
                     <p className="text-sm text-gray-600 mt-2 line-clamp-3">{item.ai_reasoning}</p>
+                    {item.monitoring_run_id && <p className="mt-2 break-all text-xs text-gray-600">Policy v{item.provenance.policy_version} · {item.provenance.provider} / {item.provenance.model || 'provider default'} · collected {item.provenance.collected_at && new Date(item.provenance.collected_at).toLocaleString()}<br/>Evidence digest (SHA-384): {item.provenance.evidence_digest}</p>}
                     {item.source_summary && (
                       <p className="text-xs text-gray-400 mt-1">{item.source_summary}</p>
                     )}
@@ -226,14 +235,17 @@ export default function PendingControlAssessmentsPage() {
                   </div>
 
                   {canManage && item.status === 'pending' && (
-                    <div className="flex flex-col gap-2 min-w-[220px]">
+                    <div className="flex w-full flex-col gap-2 sm:w-56">
                       <textarea
-                        placeholder="Review notes (optional)"
+                        placeholder={item.monitoring_run_id ? "Review notes (required)" : "Review notes (optional)"}
+                        aria-label={`Review notes for ${item.control_code}`}
+                        maxLength={4000}
                         value={noteInputs[item.id] || ''}
                         onChange={e => setNoteInputs(prev => ({ ...prev, [item.id]: e.target.value }))}
                         rows={2}
                         className="text-xs border border-gray-200 rounded p-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-blue-500"
                       />
+                      {['not_started','in_progress','needs_review'].includes(item.current_status) && ['implemented','satisfied_via_crosswalk','verified'].includes(item.ai_suggested_status) && <label className="text-xs">POA&M remediation justification (required for a compliance claim)<textarea aria-label={`POA&M justification for ${item.control_code}`} value={poamInputs[item.id] || ''} onChange={event=>setPoamInputs(previous=>({...previous,[item.id]:event.target.value}))} maxLength={8000} rows={3} className="mt-1 block w-full rounded border p-2"/></label>}
                       <div className="flex gap-2">
                         <button
                           onClick={() => handleApprove(item.id)}

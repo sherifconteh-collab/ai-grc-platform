@@ -278,6 +278,9 @@ async function runJob(jobRow) {
         connector_id: payload.connectorId || null,
         reason: 'Background integration sync is not implemented; use POST /integrations-hub/connectors/:id/run.'
       };
+    case 'monitoring_reassessment':
+      if (!jobRow.organization_id) throw new Error('Monitoring reassessment requires an organization');
+      return require('./monitoringReassessmentWorker').processRun(jobRow.organization_id, payload.runId, jobRow.id);
     case 'evidence_auto_collect':
       if (!jobRow.organization_id) {
         return { noop: true, reason: 'No organization_id on job.' };
@@ -546,7 +549,7 @@ function computeNextRunAt(schedule) {
   return null;
 }
 
-async function processPendingJobs({ organizationId = null, limit = 20 } = {}) {
+async function processPendingJobs({ organizationId = null, limit = 20, jobType = null } = {}) {
   const boundedLimit = Math.max(1, Math.min(100, Number(limit) || 20));
   const params = [];
   let where = `
@@ -558,6 +561,8 @@ async function processPendingJobs({ organizationId = null, limit = 20 } = {}) {
     params.push(organizationId);
     where += ` AND organization_id = $${params.length}`;
   }
+
+  if (jobType) { params.push(jobType); where += ` AND job_type = $${params.length}`; }
 
   params.push(boundedLimit);
 

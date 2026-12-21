@@ -1449,11 +1449,11 @@ export const pendingControlAssessmentsAPI = {
 
   getStats: () => api.get('/pending-control-assessments/stats'),
 
-  approve: (id: string, notes?: string) =>
-    api.post(`/pending-control-assessments/${id}/approve`, { notes }),
+  approve: (id: string, notes?: string, expectedUpdatedAt?: string, poamJustification?: string) =>
+    api.post(`/pending-control-assessments/${id}/approve`, { notes, expected_updated_at: expectedUpdatedAt, poam_justification: poamJustification }),
 
-  reject: (id: string, notes?: string) =>
-    api.post(`/pending-control-assessments/${id}/reject`, { notes }),
+  reject: (id: string, notes?: string, expectedUpdatedAt?: string) =>
+    api.post(`/pending-control-assessments/${id}/reject`, { notes, expected_updated_at: expectedUpdatedAt }),
 };
 
 // Reports APIs
