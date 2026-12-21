@@ -1,6 +1,7 @@
 'use strict';
 
 const pool = require('../config/database');
+const { log } = require('./logger');
 
 const columnPresenceCache = new Map();
 
@@ -29,8 +30,14 @@ async function hasPublicColumn(tableName, columnName) {
     columnPresenceCache.set(cacheKey, present);
     return present;
   } catch (_error) {
-    columnPresenceCache.set(cacheKey, false);
-    return false;
+    // Unavailable metadata is not a confirmed absent column. Callers must fail
+    // closed, and the next request must be able to retry without a restart.
+    const code = typeof _error?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(_error.code)
+      ? _error.code : 'unknown';
+    log('error', 'schema.probe_unavailable', { table: tableName, column: columnName, code });
+    const error = new Error('Database schema check unavailable');
+    error.code = 'SCHEMA_CHECK_UNAVAILABLE';
+    throw error;
   }
 }
 
