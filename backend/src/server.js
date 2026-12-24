@@ -918,8 +918,12 @@ function notifyNoLicenseConfigured() {
  * server restarts without any manual .env editing.
  *
  * Precedence: valid env var (LICENSE_KEY / CONTROLWEAVE_LICENSE_KEY) > database.
- * If the env var is set but invalid, we fall through to the DB key rather than
- * silently running with the wrong edition.
+ * If the env var is set but refused, it is logged as refused and we fall
+ * through to the DB key rather than silently running with the wrong edition.
+ * Classical + PQC keys are one pair (vendor env pair, or the local pair
+ * saved with a community license) and are never mixed. Startup logs report
+ * the pqc status (verified / not_checked / absent), never the license or
+ * any signature.
  *
  * Also fires an optional async heartbeat to LICENSE_HEARTBEAT_URL (if set).
  * The heartbeat is NEVER mandatory — connectivity failures never revoke access.
@@ -929,7 +933,9 @@ async function ensureLicenseFromDb() {
     loadLicenseKeyFromDb,
     validateLicenseKey,
     heartbeatCheck,
-    setLocalPublicKey
+    setLocalPublicKey,
+    vendorKeyPair,
+    localKeyPair
   } = require('./services/licenseService');
   const { upgradeEdition, LICENSE_TIER_TO_EDITION } = require('./middleware/edition');
 
@@ -938,38 +944,51 @@ async function ensureLicenseFromDb() {
   // Check env var first — but only honour it if the key actually validates.
   const envKey = (process.env.LICENSE_KEY || process.env.CONTROLWEAVE_LICENSE_KEY || '').trim();
   if (envKey) {
-    const envResult = validateLicenseKey(envKey);
+    // Env license = vendor license: vendor pair only, never the local pair.
+    const envResult = validateLicenseKey(envKey, vendorKeyPair());
     if (envResult.valid) {
       activeKey = envKey;
+      log('info', 'license.loaded_from_env', {
+        tier: envResult.tier,
+        licensee: envResult.licensee,
+        pqc: envResult.pqc
+      });
     } else {
-      log('warn', 'license.env_key_invalid', {
+      log('warn', 'license.env_key_refused', {
         error: envResult.error,
-        note: 'Env var LICENSE_KEY is set but invalid — falling through to DB-persisted key.'
+        pqc: envResult.pqc,
+        note: 'Env var LICENSE_KEY is set but was refused — falling through to DB-persisted key.'
       });
     }
   }
 
   // Fall through to DB when env key is absent or invalid.
   if (!activeKey) {
-    const { licenseKey: dbKey, localPublicKey } = await loadLicenseKeyFromDb(pool);
+    const { licenseKey: dbKey, localPublicKey, localPqcPublicKey } = await loadLicenseKeyFromDb(pool);
     if (dbKey) {
-      // If a locally-generated key was used, restore its public key in-process
-      // so validation succeeds without CONTROLWEAVE_LICENSE_PUBKEY in env.
+      // If a locally-generated license was used, restore its local pair
+      // (classical + PQC together) in-process so validation succeeds
+      // without the vendor keys in env — and is not refused by a vendor
+      // PQC key that happens to be configured.
       if (localPublicKey) {
-        setLocalPublicKey(localPublicKey);
+        setLocalPublicKey(localPublicKey, localPqcPublicKey);
       }
-      const result = validateLicenseKey(dbKey);
+      const result = validateLicenseKey(
+        dbKey,
+        localPublicKey ? localKeyPair(localPublicKey, localPqcPublicKey) : vendorKeyPair()
+      );
       if (result.valid) {
         const effectiveEdition = LICENSE_TIER_TO_EDITION[result.tier] || 'community';
         upgradeEdition(effectiveEdition);
         log('info', 'license.loaded_from_db', {
           tier: result.tier,
           edition: effectiveEdition,
-          licensee: result.licensee
+          licensee: result.licensee,
+          pqc: result.pqc
         });
         activeKey = dbKey;
       } else {
-        log('warn', 'license.db_key_invalid', { error: result.error });
+        log('warn', 'license.db_key_refused', { error: result.error, pqc: result.pqc });
       }
     }
   }

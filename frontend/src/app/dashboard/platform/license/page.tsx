@@ -12,6 +12,16 @@ interface LicenseData {
   licenseFingerprint: string | null;
   persistedViaEnv: boolean;
   persistedViaDb: boolean;
+  envLicenseRefused?: boolean;
+  licenseValid?: boolean;
+  pqc?: 'verified' | 'not_checked' | 'absent' | null;
+}
+
+function pqcLabel(pqc: LicenseData['pqc']): string {
+  if (pqc === 'verified') return 'Verified (ML-DSA-87)';
+  if (pqc === 'not_checked') return 'Not checked (no PQC key configured for this license)';
+  if (pqc === 'absent') return 'Absent (classical license only)';
+  return '—';
 }
 
 interface UpdateCheckData {
@@ -168,7 +178,20 @@ export default function LicensePage() {
                     {!license.persistedViaEnv && !license.persistedViaDb && <span className="text-gray-400">None</span>}
                   </div>
                 </div>
+                <div>
+                  <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Post-Quantum Signature</div>
+                  <div className="mt-1 text-sm text-gray-700">{pqcLabel(license.pqc)}</div>
+                </div>
               </div>
+              {license.envLicenseRefused && (
+                <p className="text-sm text-amber-700">
+                  The LICENSE_KEY environment variable was refused, so it does not
+                  govern this deployment
+                  {license.persistedViaDb && license.licenseValid
+                    ? '; the stored license shown above is the one in force.'
+                    : '.'}
+                </p>
+              )}
             </div>
           ) : (
             <div className="text-sm text-gray-500">No license information available.</div>

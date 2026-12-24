@@ -13,7 +13,17 @@ interface LicenseStatus {
   licenseFingerprint?: string | null;
   persistedViaEnv?: boolean;
   persistedViaDb?: boolean;
+  envLicenseRefused?: boolean;
+  licenseValid?: boolean;
   source?: string;
+  pqc?: 'verified' | 'not_checked' | 'absent' | null;
+}
+
+function pqcLabel(pqc: LicenseStatus['pqc']): string {
+  if (pqc === 'verified') return 'Verified (ML-DSA-87)';
+  if (pqc === 'not_checked') return 'Not checked (no PQC key configured for this license)';
+  if (pqc === 'absent') return 'Absent (classical license only)';
+  return '—';
 }
 
 function formatDate(unix: number | null | undefined): string {
@@ -79,7 +89,10 @@ export default function LicensePage() {
         licenseFingerprint: data.licenseFingerprint || null,
         persistedViaEnv: Boolean(data.persistedViaEnv),
         persistedViaDb: Boolean(data.persistedViaDb),
+        envLicenseRefused: Boolean(data.envLicenseRefused),
+        licenseValid: Boolean(data.licenseValid),
         source: data.persistedViaEnv ? 'environment variable' : data.persistedViaDb ? 'database' : 'not persisted',
+        pqc: data.pqc ?? null,
       });
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to load license status');
@@ -198,6 +211,22 @@ export default function LicensePage() {
 
                   <div className="text-gray-500 font-medium">Stored in Database</div>
                   <div className="text-gray-900">{status.persistedViaDb ? 'Yes' : 'No'}</div>
+
+                  <div className="text-gray-500 font-medium">Post-Quantum Signature</div>
+                  <div className="text-gray-900">{pqcLabel(status.pqc)}</div>
+
+                  {status.envLicenseRefused && (
+                    <>
+                      <div className="text-gray-500 font-medium">Environment License</div>
+                      <div className="text-amber-700">
+                        The LICENSE_KEY environment variable was refused, so it does not
+                        govern this deployment
+                        {status.persistedViaDb && status.licenseValid
+                          ? '; the stored license shown above is the one in force.'
+                          : '.'}
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
