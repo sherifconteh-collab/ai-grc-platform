@@ -250,22 +250,25 @@ function auditEncryptionStrength() {
     addCheck('CNSA-1.0-JWT', 'JWT signing algorithm (CNSA 1.0: HS384+)', 'warn', `Could not resolve JWT algorithm: ${err.message}`);
   }
 
-  // 8. CNSA 2.0 PQC — ML-DSA-65 availability + sign/verify round-trip
+  // 8. CNSA-2.0-PQC self-check — ML-DSA-87 availability + sign/verify
+  // round-trip. Hybrid license signing: RSA-3072 plus ML-DSA-87, the
+  // signature parameter set listed in CNSA 2.0. This is not a claim of
+  // CNSA 2.0 compliance or FIPS validation.
   let pqcOk = false;
   let pqcDetail = '';
   try {
-    const { ml_dsa65 } = require('@noble/post-quantum/ml-dsa.js');
-    const { secretKey, publicKey } = ml_dsa65.keygen();
+    const { ml_dsa87 } = require('@noble/post-quantum/ml-dsa.js');
+    const { secretKey, publicKey } = ml_dsa87.keygen();
     const msg = Buffer.from('cnsa-2.0-pqc-audit', 'utf8');
-    const sig = ml_dsa65.sign(msg, secretKey);
-    pqcOk = ml_dsa65.verify(sig, msg, publicKey);
+    const sig = ml_dsa87.sign(msg, secretKey);
+    pqcOk = ml_dsa87.verify(sig, msg, publicKey);
     pqcDetail = pqcOk
-      ? 'ML-DSA-65 (CNSA 2.0) sign/verify round-trip succeeded — PQC license signing available.'
-      : 'ML-DSA-65 round-trip failed — verification returned false.';
+      ? 'ML-DSA-87 sign/verify round-trip succeeded — hybrid PQC license signing available.'
+      : 'ML-DSA-87 round-trip failed — verification returned false.';
   } catch (err) {
-    pqcDetail = `@noble/post-quantum ML-DSA-65 unavailable: ${err.message}`;
+    pqcDetail = `@noble/post-quantum ML-DSA-87 unavailable: ${err.message}`;
   }
-  addCheck('CNSA-2.0-PQC', 'Post-quantum signatures (CNSA 2.0: ML-DSA-65)', pqcOk ? 'pass' : 'warn', pqcDetail);
+  addCheck('CNSA-2.0-PQC', 'Post-quantum signatures (ML-DSA-87)', pqcOk ? 'pass' : 'warn', pqcDetail);
 
   const passed = checks.filter((c) => c.status === 'pass').length;
   const failed = checks.filter((c) => c.status === 'fail').length;

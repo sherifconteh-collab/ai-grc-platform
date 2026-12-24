@@ -39,7 +39,7 @@ describe('CNSA hashing (SHA-384)', () => {
   });
 });
 
-describe('CNSA 2.0 PQC — ML-DSA-65', () => {
+describe('A1.1 PQC — ML-DSA-87', () => {
   test('keygen + sign + verify round-trip', () => {
     const { publicKey, secretKey } = mldsaKeygen();
     const sig = mldsaSign('hybrid-license-payload', secretKey);
@@ -49,27 +49,33 @@ describe('CNSA 2.0 PQC — ML-DSA-65', () => {
   });
 });
 
-describe('Hybrid license signing (RS256 + ML-DSA-65)', () => {
+describe('A2 Hybrid license signing (RS256 + ML-DSA-87)', () => {
   test('hybrid license verifies with both classical and PQC public keys', async () => {
     const { licenseKey, publicKey, pqcPublicKey } = await licenseService.generateCommunityKey('test-org');
-    const res = licenseService.validateLicenseKey(licenseKey, publicKey, pqcPublicKey);
+    const res = licenseService.validateLicenseKey(licenseKey, licenseService.localKeyPair(publicKey, pqcPublicKey));
     expect(res.valid).toBe(true);
+    expect(res.pqc).toBe('verified');
     expect(res.tier).toBe('community');
   });
 
   test('wrong PQC public key fails verification', async () => {
     const { licenseKey, publicKey } = await licenseService.generateCommunityKey('test-org');
     const wrongPqcPub = mldsaKeygen().publicKey;
-    const res = licenseService.validateLicenseKey(licenseKey, publicKey, wrongPqcPub);
+    const res = licenseService.validateLicenseKey(licenseKey, licenseService.localKeyPair(publicKey, wrongPqcPub));
     expect(res.valid).toBe(false);
   });
 
-  test('legacy classical-only JWT still validates (no envelope)', async () => {
-    const { licenseKey, publicKey } = await licenseService.generateCommunityKey('test-org');
+  test('A2.3 classical-only JWT validates only when the pair has no PQC key', async () => {
+    const { licenseKey, publicKey, pqcPublicKey } = await licenseService.generateCommunityKey('test-org');
     const envelope = JSON.parse(Buffer.from(licenseKey, 'base64').toString('utf8'));
-    const res = licenseService.validateLicenseKey(envelope.jwt, publicKey);
+    // No PQC key in the pair: plain JWT accepts, pqc = absent.
+    const res = licenseService.validateLicenseKey(envelope.jwt, licenseService.localKeyPair(publicKey, null));
     expect(res.valid).toBe(true);
+    expect(res.pqc).toBe('absent');
     expect(res.tier).toBe('community');
+    // PQC key in the pair: the same plain JWT is refused.
+    const refused = licenseService.validateLicenseKey(envelope.jwt, licenseService.localKeyPair(publicKey, pqcPublicKey));
+    expect(refused.valid).toBe(false);
   });
 });
 
