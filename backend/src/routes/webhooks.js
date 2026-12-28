@@ -3,10 +3,17 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const { authenticate, requirePermission } = require('../middleware/auth');
+const { encrypt } = require('../utils/encrypt');
 const { enqueueWebhookEvent, processPendingWebhookDeliveries, validateWebhookTargetUrl } = require('../services/webhookService');
 
 router.use(authenticate);
 router.use(requirePermission('settings.manage'));
+
+// signing_secret is write-only: encrypted before it reaches the database and
+// never selected into a response.
+function isInvalidSecret(value) {
+  return value !== undefined && value !== null && typeof value !== 'string';
+}
 
 // GET /api/v1/webhooks
 router.get('/', async (req, res) => {
@@ -34,6 +41,9 @@ router.post('/', async (req, res) => {
     if (!name || !target_url) {
       return res.status(400).json({ success: false, error: 'name and target_url are required' });
     }
+    if (isInvalidSecret(signing_secret)) {
+      return res.status(400).json({ success: false, error: 'signing_secret must be a string' });
+    }
     const normalizedTargetUrl = validateWebhookTargetUrl(target_url);
     const events = Array.isArray(subscribed_events) && subscribed_events.length > 0 ? subscribed_events : ['*'];
 
@@ -43,7 +53,7 @@ router.post('/', async (req, res) => {
        )
        VALUES ($1, $2, $3, $4, $5::text[], $6, $7)
        RETURNING id, name, target_url, subscribed_events, active, created_at, updated_at`,
-      [orgId, name, normalizedTargetUrl, signing_secret, events, Boolean(active), req.user.id]
+      [orgId, name, normalizedTargetUrl, encrypt(signing_secret), events, Boolean(active), req.user.id]
     );
 
     res.status(201).json({ success: true, data: inserted.rows[0] });
@@ -63,6 +73,9 @@ router.patch('/:id', async (req, res) => {
     const orgId = req.user.organization_id;
     const id = req.params.id;
     const patch = req.body || {};
+    if (isInvalidSecret(patch.signing_secret)) {
+      return res.status(400).json({ success: false, error: 'signing_secret must be a string' });
+    }
     const normalizedTargetUrl = patch.target_url === undefined
       ? null
       : validateWebhookTargetUrl(patch.target_url);
@@ -82,7 +95,7 @@ router.patch('/:id', async (req, res) => {
         id,
         patch.name || null,
         normalizedTargetUrl,
-        patch.signing_secret || null,
+        encrypt(patch.signing_secret || null),
         patch.subscribed_events === undefined ? null : patch.subscribed_events,
         patch.active === undefined ? null : Boolean(patch.active)
       ]
