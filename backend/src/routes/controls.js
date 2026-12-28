@@ -480,94 +480,107 @@ router.post('/:id/inherit',
     const processed = [];
     const inheritedCredits = [];
     let propagatedEvidenceLinks = 0;
-    for (const mapRow of mappings.rows) {
-      const current = await pool.query(
-        `SELECT status
-         FROM control_implementations
-         WHERE organization_id = $1 AND control_id = $2
-         LIMIT 1`,
-        [orgId, mapRow.target_control_id]
-      );
-      const currentStatus = current.rows[0]?.status || 'not_started';
-      const shouldSkip = !includeAlreadyImplemented && ['implemented', 'verified'].includes(currentStatus);
-      processed.push({
-        target_control_id: mapRow.target_control_id,
-        target_control_code: mapRow.target_control_code,
-        target_control_title: mapRow.target_control_title,
-        similarity_score: mapRow.similarity_score,
-        mapping_type: mapRow.mapping_type,
-        previous_status: currentStatus,
-        next_status: shouldSkip ? currentStatus : nextStatus,
-        skipped: shouldSkip
-      });
+    // A real run updates many controls, links and events. They share one
+    // transaction so a failure part-way cannot leave a half-inherited set.
+    // Dry runs only read, so they open none.
+    const db = dryRun ? pool : await pool.connect();
+    try {
+      if (!dryRun) await db.query('BEGIN');
+      for (const mapRow of mappings.rows) {
+        const current = await db.query(
+          `SELECT status
+           FROM control_implementations
+           WHERE organization_id = $1 AND control_id = $2
+           LIMIT 1`,
+          [orgId, mapRow.target_control_id]
+        );
+        const currentStatus = current.rows[0]?.status || 'not_started';
+        const shouldSkip = !includeAlreadyImplemented && ['implemented', 'verified'].includes(currentStatus);
+        processed.push({
+          target_control_id: mapRow.target_control_id,
+          target_control_code: mapRow.target_control_code,
+          target_control_title: mapRow.target_control_title,
+          similarity_score: mapRow.similarity_score,
+          mapping_type: mapRow.mapping_type,
+          previous_status: currentStatus,
+          next_status: shouldSkip ? currentStatus : nextStatus,
+          skipped: shouldSkip
+        });
 
-      if (dryRun || shouldSkip) continue;
+        if (dryRun || shouldSkip) continue;
 
-      await pool.query(
-        `INSERT INTO control_implementations (control_id, organization_id, status, notes, implementation_date)
-         VALUES ($1, $2, $3::text, $4, CASE WHEN $3::text = 'implemented' THEN CURRENT_DATE ELSE NULL END)
-         ON CONFLICT (control_id, organization_id) DO UPDATE SET
-           status = EXCLUDED.status,
-           notes = CASE
-             WHEN COALESCE(control_implementations.notes, '') = '' THEN EXCLUDED.notes
-             ELSE control_implementations.notes || E'\n' || EXCLUDED.notes
-           END`,
-        [
-          mapRow.target_control_id,
-          orgId,
-          nextStatus,
-          `Inherited from mapped control ${sourceControlId} (${mapRow.similarity_score}% ${mapRow.mapping_type || 'mapped'} similarity).`
-        ]
-      );
-
-      if (shouldPropagateEvidence) {
-        const propagated = await pool.query(
-          `INSERT INTO evidence_control_links (evidence_id, control_id, notes, organization_id)
-           SELECT DISTINCT ecl.evidence_id, $2::uuid, $3, e.organization_id
-           FROM evidence_control_links ecl
-           JOIN evidence e ON e.id = ecl.evidence_id
-           WHERE ecl.control_id = $4::uuid
-             AND e.organization_id = $1
-           ON CONFLICT (evidence_id, control_id) DO NOTHING`,
+        await db.query(
+          `INSERT INTO control_implementations (control_id, organization_id, status, notes, implementation_date)
+           VALUES ($1, $2, $3::text, $4, CASE WHEN $3::text = 'implemented' THEN CURRENT_DATE ELSE NULL END)
+           ON CONFLICT (control_id, organization_id) DO UPDATE SET
+             status = EXCLUDED.status,
+             notes = CASE
+               WHEN COALESCE(control_implementations.notes, '') = '' THEN EXCLUDED.notes
+               ELSE control_implementations.notes || E'\n' || EXCLUDED.notes
+             END`,
           [
-            orgId,
             mapRow.target_control_id,
-            `Inherited evidence via strict crosswalk from control ${sourceControlId}`,
-            sourceControlId
+            orgId,
+            nextStatus,
+            `Inherited from mapped control ${sourceControlId} (${mapRow.similarity_score}% ${mapRow.mapping_type || 'mapped'} similarity).`
           ]
         );
-        propagatedEvidenceLinks += propagated.rowCount || 0;
-      }
 
-      await pool.query(
-        `INSERT INTO control_inheritance_events (
-           organization_id, source_control_id, target_control_id, source_status, inherited_status,
-           similarity_score, event_notes, triggered_by
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          orgId,
-          sourceControlId,
-          mapRow.target_control_id,
-          sourceStatus,
-          nextStatus,
-          mapRow.similarity_score,
-          'Manual inheritance trigger',
-          req.user.id
-        ]
-      );
+        if (shouldPropagateEvidence) {
+          const propagated = await db.query(
+            `INSERT INTO evidence_control_links (evidence_id, control_id, notes, organization_id)
+             SELECT DISTINCT ecl.evidence_id, $2::uuid, $3, e.organization_id
+             FROM evidence_control_links ecl
+             JOIN evidence e ON e.id = ecl.evidence_id
+             WHERE ecl.control_id = $4::uuid
+               AND e.organization_id = $1
+             ON CONFLICT (evidence_id, control_id) DO NOTHING`,
+            [
+              orgId,
+              mapRow.target_control_id,
+              `Inherited evidence via strict crosswalk from control ${sourceControlId}`,
+              sourceControlId
+            ]
+          );
+          propagatedEvidenceLinks += propagated.rowCount || 0;
+        }
 
-      // control_inheritance_events is an append-only history of what happened.
-      // The ledger is the live record of what is currently being credited, which
-      // is what withdrawal and assessor-facing provenance read.
-      if (nextStatus === 'satisfied_via_crosswalk') {
-        inheritedCredits.push({
-          targetControlId: mapRow.target_control_id,
-          similarityScore: mapRow.similarity_score,
-          mappingType: mapRow.mapping_type,
-          previousStatus: currentStatus
-        });
+        await db.query(
+          `INSERT INTO control_inheritance_events (
+             organization_id, source_control_id, target_control_id, source_status, inherited_status,
+             similarity_score, event_notes, triggered_by
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            orgId,
+            sourceControlId,
+            mapRow.target_control_id,
+            sourceStatus,
+            nextStatus,
+            mapRow.similarity_score,
+            'Manual inheritance trigger',
+            req.user.id
+          ]
+        );
+
+        // control_inheritance_events is an append-only history of what happened.
+        // The ledger is the live record of what is currently being credited, which
+        // is what withdrawal and assessor-facing provenance read.
+        if (nextStatus === 'satisfied_via_crosswalk') {
+          inheritedCredits.push({
+            targetControlId: mapRow.target_control_id,
+            similarityScore: mapRow.similarity_score,
+            mappingType: mapRow.mapping_type,
+            previousStatus: currentStatus
+          });
+        }
       }
+      if (!dryRun) await db.query('COMMIT');
+    } catch (loopError) {
+      if (!dryRun) await db.query('ROLLBACK').catch(() => {});
+      throw loopError;
+    } finally {
+      if (!dryRun) db.release();
     }
 
     if (!dryRun && inheritedCredits.length > 0) {
