@@ -9,6 +9,10 @@
 
 > Changes staged but not yet released to production.
 
+### Security
+
+- Webhook signing secrets are now encrypted at rest. Existing plaintext rows keep working; after all server instances are upgraded, encrypt them with `npm run backfill:webhook-secrets` (preview with `-- --dry-run`) using the server's `ENCRYPTION_KEY`. Rolling back to an earlier version after encryption would sign deliveries with the wrong value.
+
 ## [2026.11.0] — 2026-11-30
 
 ### Changed

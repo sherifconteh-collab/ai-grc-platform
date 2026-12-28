@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const net = require('net');
 const pool = require('../config/database');
 const { safeFetch, isPrivateAddress } = require('../utils/netGuard');
+const { decrypt } = require('../utils/encrypt');
 
 // Outbound HMAC signatures: both HMAC-SHA256 (legacy, kept so existing
 // receivers checking the original header value keep working) and
@@ -82,7 +83,7 @@ async function enqueueWebhookEvent({ organizationId, eventType, payload }) {
   if (!organizationId || !eventType) return { enqueued: 0 };
 
   const subscriptionResult = await pool.query(
-    `SELECT id, target_url, signing_secret, subscribed_events
+    `SELECT id
      FROM webhook_subscriptions
      WHERE organization_id = $1
        AND active = true
@@ -158,10 +159,12 @@ async function processPendingWebhookDeliveries({ organizationId = null, limit = 
       created_at: new Date().toISOString()
     });
 
-    const signatures = createSignatures(row.signing_secret, body);
     const attemptCount = Number(row.attempt_count || 0) + 1;
 
     try {
+      // Inside the try: a secret that cannot be decrypted fails this delivery
+      // (never sent unsigned) without stopping the rest of the batch.
+      const signatures = createSignatures(decrypt(row.signing_secret), body);
       const targetUrl = validateWebhookTargetUrl(row.target_url);
       const controller = new AbortController();
       const timeoutMs = Math.max(1000, Number(process.env.WEBHOOK_DELIVERY_TIMEOUT_MS || 15000));
