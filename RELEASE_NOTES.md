@@ -13,6 +13,10 @@
 
 - Webhook signing secrets are now encrypted at rest. Existing plaintext rows keep working; after all server instances are upgraded, encrypt them with `npm run backfill:webhook-secrets` (preview with `-- --dry-run`) using the server's `ENCRYPTION_KEY`. Rolling back to an earlier version after encryption would sign deliveries with the wrong value.
 
+### Changed
+
+- chore(deps): update backend, frontend and desktop dependencies ([#472](https://github.com/sherifconteh-collab/ai-grc-platform/pull/472)) — @sherifconteh-collab
+
 ## [2026.11.0] — 2026-11-30
 
 ### Changed
