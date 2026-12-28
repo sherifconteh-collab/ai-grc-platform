@@ -83,7 +83,7 @@ The resulting installer is in `electron/dist/`.
 
 ---
 
-<!-- LAST_UPDATED: 2026-12-28 | PR #497: chore(frontend)(deps): Bump the npm-frontend-monthly group across 1 directory with 2 updates -->
+<!-- LAST_UPDATED: 2026-12-28 | PR #498: chore(backend)(deps): Bump the npm-backend-monthly group across 1 directory with 7 updates -->
 
 ## 🎯 What is This?
 

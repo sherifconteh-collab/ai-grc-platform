@@ -10,6 +10,7 @@
 > Changes staged but not yet released to production.
 
 ### Security
+- chore(backend)(deps): Bump the npm-backend-monthly group across 1 directory with 7 updates ([#498](https://github.com/sherifconteh-collab/ai-grc-platform/pull/498)) — @dependabot[bot]
 - chore(frontend)(deps): Bump the npm-frontend-monthly group across 1 directory with 2 updates ([#497](https://github.com/sherifconteh-collab/ai-grc-platform/pull/497)) — @dependabot[bot]
 
 - Webhook signing secrets are now encrypted at rest. Existing plaintext rows keep working; after all server instances are upgraded, encrypt them with `npm run backfill:webhook-secrets` (preview with `-- --dry-run`) using the server's `ENCRYPTION_KEY`. Rolling back to an earlier version after encryption would sign deliveries with the wrong value.
