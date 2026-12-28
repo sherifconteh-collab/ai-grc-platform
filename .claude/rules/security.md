@@ -8,7 +8,7 @@ These thresholds are part of the v3.0.0 contract. Lowering any of them is a brea
 - `bcrypt.hash(password, BCRYPT_COST)` where `BCRYPT_COST >= 14` (use 14 consistently across all password-hash call sites).
 - Integrity/token hashing uses **SHA-384** (`utils/encrypt.js` `sha384`/`hashToken`); lookups accept legacy SHA-256 transitionally via `tokenHashCandidates`.
 - Webhook HMAC signatures use **HMAC-SHA-384** (`sha384=` prefix); inbound verification accepts legacy SHA-256 transitionally.
-- Asymmetric keys ≥ RSA-3072 / P-384. License signing is **hybrid** RSA-3072 + ML-DSA-65 (CNSA 2.0 PQC, `utils/pqc.js`).
+- Asymmetric keys ≥ RSA-3072 / P-384. Hybrid license signing: RSA-3072 plus ML-DSA-87, the signature parameter set listed in CNSA 2.0. This is not a claim of CNSA 2.0 compliance or FIPS validation. (`utils/pqc.js`; classical + PQC keys are one pair, never mixed across vendor/local sources, and a configured PQC key makes the ML-DSA-87 signature required.)
 - After successful `bcrypt.compare`, call `maybeUpgradePasswordHash(userId, password, currentHash)` to lazy-rotate legacy hashes.
 
 ## Sessions / cookies

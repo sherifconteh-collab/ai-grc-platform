@@ -7,7 +7,11 @@
  *   - Activate a signed license key at runtime (upgrades in-process edition)
  *   - Check GitHub for available platform updates
  *
- * License keys are RS256/ES256-signed JWTs issued by ControlWeave sales.
+ * License keys are hybrid envelopes (RS256 JWT + ML-DSA-87 signature)
+ * issued by ControlWeave sales, or plain JWTs where no PQC key is configured.
+ * Hybrid license signing: RSA-3072 plus ML-DSA-87, the signature parameter
+ * set listed in CNSA 2.0. This is not a claim of CNSA 2.0 compliance or FIPS
+ * validation.
  * Community tier keys confirm a legitimate community installation.
  * Pro/Enterprise/GovCloud keys unlock additional features immediately
  * without requiring a server restart (in-memory upgrade).
@@ -36,7 +40,9 @@ const {
   saveLicenseToDb,
   loadLicenseKeyFromDb,
   generateCommunityKey,
-  setLocalPublicKey
+  setLocalPublicKey,
+  vendorKeyPair,
+  localKeyPair
 } = require('../services/licenseService');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
@@ -44,6 +50,58 @@ const licenseRateLimiter = createRateLimiter({ label: 'license', windowMs: 60 * 
 // RSA key generation is CPU-intensive — apply a tighter limiter to the
 // generate-community endpoint: 3 generations per hour per IP.
 const licenseGenerateLimiter = createRateLimiter({ label: 'license-generate', windowMs: 60 * 60 * 1000, max: 3 });
+
+/**
+ * Resolve the governing license the same way startup does (A2.6): the env
+ * license first, checked against the vendor pair only; a refused env
+ * license is logged as refused and resolution falls through to the DB
+ * license, checked against its saved local pair when it has one and the
+ * vendor pair otherwise (A2.1 — pairs are never mixed). When neither
+ * validates, the DB license is reported if one is stored, else the refused
+ * env license, so the page shows what was attempted.
+ */
+async function resolveActiveLicense() {
+  const envKey = (process.env.LICENSE_KEY || process.env.CONTROLWEAVE_LICENSE_KEY || '').trim();
+  const { licenseKey: dbKey, localPublicKey, localPqcPublicKey } = await loadLicenseKeyFromDb(pool);
+  let envRefused = null;
+  if (envKey) {
+    const envResult = validateLicenseKey(envKey, vendorKeyPair());
+    if (envResult.valid) {
+      return { activeKey: envKey, result: envResult, source: 'env', dbKey, localPublicKey, envLicenseRefused: false };
+    }
+    envRefused = envResult;
+    log('warn', 'license.env_key_refused', {
+      error: envResult.error,
+      pqc: envResult.pqc,
+      note: 'Env var LICENSE_KEY is set but was refused — falling through to DB-persisted key.'
+    });
+  }
+  if (dbKey) {
+    const keyPair = localPublicKey
+      ? localKeyPair(localPublicKey, localPqcPublicKey)
+      : vendorKeyPair();
+    return {
+      activeKey: dbKey,
+      result: validateLicenseKey(dbKey, keyPair),
+      source: 'db',
+      dbKey,
+      localPublicKey,
+      envLicenseRefused: Boolean(envRefused)
+    };
+  }
+  // A refused env license with no DB row governs nothing, so it has no
+  // governing source: GET must not report persistedViaEnv beside
+  // envLicenseRefused. activeKey/result still carry the refused key so
+  // the page shows what was attempted (fingerprint, pqc status).
+  return {
+    activeKey: envKey,
+    result: envRefused,
+    source: null,
+    dbKey,
+    localPublicKey,
+    envLicenseRefused: Boolean(envRefused)
+  };
+}
 
 // ─── Update-check cache ─────────────────────────────────────────────────────
 // Avoid hammering GitHub's API — cache the result for a configurable interval.
@@ -190,10 +248,13 @@ router.use(licenseRateLimiter);
 router.get('/', authenticate, requirePermission('settings.manage'), async (req, res) => {
   try {
     const info = getEditionInfo();
-    const envKey = process.env.LICENSE_KEY || process.env.CONTROLWEAVE_LICENSE_KEY || '';
-    const { licenseKey: dbKey } = await loadLicenseKeyFromDb(pool);
-    const activeKey = envKey.trim() || dbKey || '';
+    // Env first, then DB, mirroring startup (A2.6): a refused env license
+    // falls through to the DB license that actually governs, instead of
+    // reporting the refused key's pqc/fingerprint as governing.
+    const { activeKey, dbKey, result, source, localPublicKey, envLicenseRefused } =
+      await resolveActiveLicense();
     const fingerprint = activeKey ? licenseFingerprint(activeKey) : null;
+    const valid = Boolean(result && result.valid);
 
     return res.json({
       success: true,
@@ -202,8 +263,18 @@ router.get('/', authenticate, requirePermission('settings.manage'), async (req, 
         isCommunity: info.isCommunity,
         isPro: info.isPro,
         licenseFingerprint: fingerprint,
-        persistedViaEnv: !!envKey.trim(),
-        persistedViaDb: !!dbKey
+        // The governing license's source: only a valid (governing) env
+        // license reports persistedViaEnv; a refused one is reported via
+        // envLicenseRefused instead.
+        persistedViaEnv: source === 'env' && valid,
+        persistedViaDb: !!dbKey,
+        envLicenseRefused,
+        selfSigned: source === 'db' && !!localPublicKey,
+        tier: valid ? result.tier || null : null,
+        // Post-quantum signature status of the governing (or attempted)
+        // license: 'verified' | 'not_checked' | 'absent' (A2.4).
+        pqc: result ? result.pqc : 'absent',
+        licenseValid: valid
       }
     });
   } catch (err) {
@@ -241,14 +312,9 @@ router.get('/update-check', authenticate, requirePermission('settings.manage'), 
     // Resolve active license to extract min_version if present
     let minVersion = null;
     try {
-      const envKey = (process.env.LICENSE_KEY || process.env.CONTROLWEAVE_LICENSE_KEY || '').trim();
-      const { licenseKey: dbKey } = await loadLicenseKeyFromDb(pool);
-      const activeKey = envKey || dbKey || '';
-      if (activeKey) {
-        const licenseResult = validateLicenseKey(activeKey);
-        if (licenseResult.valid && licenseResult.minVersion) {
-          minVersion = licenseResult.minVersion;
-        }
+      const { result: licenseResult } = await resolveActiveLicense();
+      if (licenseResult && licenseResult.valid && licenseResult.minVersion) {
+        minVersion = licenseResult.minVersion;
       }
     } catch {
       // Non-fatal — proceed without min_version
@@ -289,7 +355,9 @@ router.post(
         return res.status(400).json({ success: false, error: 'licenseKey is required' });
       }
 
-      const licenseResult = validateLicenseKey(licenseKey.trim());
+      // Activation is vendor-only: never validate against the restored
+      // local pair, even when no vendor classical key is configured.
+      const licenseResult = validateLicenseKey(licenseKey.trim(), vendorKeyPair());
 
       if (!licenseResult || !licenseResult.valid) {
         return res
@@ -308,7 +376,9 @@ router.post(
       // Persist the key to the database so the upgrade survives restarts.
       let persisted = false;
       try {
-        await saveLicenseToDb(pool, licenseKey.trim(), licenseResult, userId);
+        // Vendor activation clears any saved local pair, in DB and in-process.
+        await saveLicenseToDb(pool, licenseKey.trim(), licenseResult, userId, null, null);
+        setLocalPublicKey(null, null);
         persisted = true;
         log('info', 'license.persisted_to_db', { tier: licenseTier });
       } catch (dbErr) {
@@ -321,14 +391,16 @@ router.post(
         edition: effectiveEdition,
         licensee: licenseResult.licensee || null,
         seats: licenseResult.seats === -1 ? 'unlimited' : licenseResult.seats,
-        maintenance_until: licenseResult.maintenanceUntil || null
+        maintenance_until: licenseResult.maintenanceUntil || null,
+        pqc: licenseResult.pqc
       });
 
       log('info', 'license.activate.completed', {
         orgId,
         tier: licenseTier,
         edition: effectiveEdition,
-        licensee: licenseResult.licensee
+        licensee: licenseResult.licensee,
+        pqc: licenseResult.pqc
       });
 
       const responseData = {
@@ -337,6 +409,7 @@ router.post(
         licensee: licenseResult.licensee || null,
         seats: licenseResult.seats === -1 ? 'unlimited' : licenseResult.seats,
         maintenanceUntil: licenseResult.maintenanceUntil || null,
+        pqc: licenseResult.pqc,
         persisted
       };
       if (!persisted) {
@@ -364,9 +437,11 @@ router.post(
  * contact required.
  *
  * This endpoint:
- *   1. Generates a fresh RSA-2048 keypair locally (private key is discarded).
- *   2. Signs a community-tier JWT license with the private key.
- *   3. Persists the license + public key to the server_license table.
+ *   1. Generates a fresh RSA-3072 + ML-DSA-87 key pair locally (private
+ *      keys are discarded after signing).
+ *   2. Signs a community-tier hybrid license envelope with both private keys.
+ *   3. Persists the license + both public keys to the server_license table,
+ *      so the local pair verifies the license after a restart.
  *   4. Upgrades the in-process edition to community immediately.
  *   5. Returns the generated license key (display once — not stored in plaintext
  *      anywhere else; the public key is persisted for re-validation on restart).
@@ -396,34 +471,37 @@ router.post(
         } catch (_) { /* non-fatal — use fallback */ }
       }
 
-      const { licenseKey, publicKey } = await generateCommunityKey(licensee, -1);
+      const { licenseKey, publicKey, pqcPublicKey } = await generateCommunityKey(licensee, -1);
 
-      // Validate the freshly-generated key using its own public key to make sure
-      // generation produced a correct JWT before we commit anything.
-      const licenseResult = validateLicenseKey(licenseKey, publicKey);
+      // Validate the freshly-generated license using its own local pair
+      // (classical + PQC together) before we commit anything. The PQC half
+      // must not be discarded: without it the license cannot be
+      // PQC-verified after a restart.
+      const licenseResult = validateLicenseKey(licenseKey, localKeyPair(publicKey, pqcPublicKey));
       if (!licenseResult.valid) {
         log('error', 'license.generate_community.self_validation_failed', { error: licenseResult.error });
         return res.status(500).json({ success: false, error: 'Generated license failed self-validation — please try again' });
       }
 
-      // Set in-process fallback public key so the new license validates immediately.
-      setLocalPublicKey(publicKey);
+      // Set the in-process local pair so the new license validates immediately.
+      setLocalPublicKey(publicKey, pqcPublicKey);
 
       // Upgrade in-process edition.
       upgradeEdition('community');
 
-      // Persist both the license key and public key to DB.
-      await saveLicenseToDb(pool, licenseKey, licenseResult, userId, publicKey);
+      // Persist the license key and both halves of the local pair to DB.
+      await saveLicenseToDb(pool, licenseKey, licenseResult, userId, publicKey, pqcPublicKey);
 
       await writeLicenseAuditLog(orgId, userId, 'license_key_generated', {
         tier: 'community',
         edition: 'community',
         licensee,
         seats: 'unlimited',
-        generated: true
+        generated: true,
+        pqc: licenseResult.pqc
       });
 
-      log('info', 'license.generate_community.completed', { orgId, licensee });
+      log('info', 'license.generate_community.completed', { orgId, licensee, pqc: licenseResult.pqc });
 
       return res.status(201).json({
         success: true,
@@ -435,7 +513,8 @@ router.post(
           licensee,
           seats: 'unlimited',
           maintenanceUntil: licenseResult.maintenanceUntil || null,
-          note: 'Store this key securely. It is not recoverable from the server — the public key is persisted for restart validation.'
+          pqc: licenseResult.pqc,
+          note: 'Store this key securely. It is not recoverable from the server — the public keys are persisted for restart validation.'
         }
       });
     } catch (err) {

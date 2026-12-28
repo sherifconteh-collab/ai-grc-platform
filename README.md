@@ -5,7 +5,6 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0_or_commercial-blue.svg)](./LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Compatible-blue.svg)](https://modelcontextprotocol.io)
 [![Version](https://img.shields.io/badge/version-v2026.11.0-green.svg)](./RELEASE_NOTES.md)
-[![CNSA](https://img.shields.io/badge/CNSA-1.0%20%2B%202.0%20(PQC)-purple.svg)](#-security)
 [![Contributions Welcome](https://img.shields.io/badge/Contributions-Welcome-brightgreen.svg)](./CONTRIBUTING.md)
 
 > **This is the community edition** — every feature on this page is free, self-hosted, AGPL v3, no tier gating, no license key, ever. A sibling commercial product,
@@ -24,7 +23,7 @@
 
 Everything is bundled — PostgreSQL included. No setup required. Just install and run.
 
-Desktop builds ship the full open-source feature set. All previously tier-gated capabilities — CMDB, Service Accounts, AI Governance, Threat Intelligence, SSO, Data Governance, Vulnerability Management, State/International AI Laws, Realtime, Reports — are unlocked. Includes the **CNSA Suite 1.0 + 2.0** cryptographic stack (HS384 JWTs, SHA-384 hashing, RSA-3072 key exchange, hybrid ML-DSA-65 post-quantum license signing), PostgreSQL Row-Level Security, rate limiting and caching (in memory; the Redis-backed versions are for server deployments), daily backups with export and restore, refresh token rotation, and bundled backend/Next.js runtime dependencies.
+Desktop builds ship the full open-source feature set. All previously tier-gated capabilities — CMDB, Service Accounts, AI Governance, Threat Intelligence, SSO, Data Governance, Vulnerability Management, State/International AI Laws, Realtime, Reports — are unlocked. Includes the cryptographic stack (HS384 JWTs, SHA-384 hashing, RSA-3072 key exchange, hybrid ML-DSA-87 post-quantum license signing), PostgreSQL Row-Level Security, rate limiting and caching (in memory; the Redis-backed versions are for server deployments), daily backups with export and restore, refresh token rotation, and bundled backend/Next.js runtime dependencies.
 
 > [![Download for Windows](https://img.shields.io/badge/⬇_Download_for_Windows-_.exe-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/sherifconteh-collab/ai-grc-platform/releases/latest)&nbsp;&nbsp;[![Download for macOS](https://img.shields.io/badge/⬇_Download_for_macOS-_.dmg-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/sherifconteh-collab/ai-grc-platform/releases/latest)&nbsp;&nbsp;[![Download for Linux](https://img.shields.io/badge/⬇_Download_for_Linux-_.AppImage-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/sherifconteh-collab/ai-grc-platform/releases/latest)
 
@@ -476,7 +475,7 @@ Full asset and configuration inventory:
 - TOTP two-factor authentication
 - WebAuthn / passkey passwordless authentication (ES384 preferred, ES256 fallback)
 - **Concurrent session cap** — oldest sessions evicted when limit exceeded (configurable, default 10)
-- **CNSA Suite 1.0 + 2.0** cryptography: HS384 JWTs, SHA-384 hashing, RSA-3072 license keys, hybrid ML-DSA-65 PQC signing, AES-256-GCM PII encryption, HMAC-SHA-384 searchable index, HMAC-SHA-384 webhooks
+- **Cryptography**: HS384 JWTs, SHA-384 hashing, RSA-3072 license keys, hybrid ML-DSA-87 PQC signing, AES-256-GCM PII encryption, HMAC-SHA-384 searchable index, HMAC-SHA-384 webhooks
 - 15-character minimum password policy with complexity rules
 - Redis-backed distributed rate limiting (Lua atomic INCR+EXPIRE; in-memory fallback)
 - **PostgreSQL Row-Level Security** — `FORCE ROW SECURITY` on core tables; `withOrgContext()` wraps transactions for defense-in-depth isolation
@@ -998,8 +997,7 @@ controlweave/
 - ✅ Automated database backup scheduler with audit trail
 - ✅ Refresh token rotation + concurrent session cap
 - ✅ Sentry error tracking integration
-- ✅ Hybrid post-quantum license signing (RSA-3072 + ML-DSA-65)
-- ✅ CNSA Suite 1.0 + 2.0 full cryptographic alignment
+- ✅ Hybrid post-quantum license signing (RSA-3072 + ML-DSA-87)
 - ✅ SSP auto-generation (NIST 800-171, FedRAMP) — export to Word/PDF
 - ✅ Forgot-password / reset-password self-service flow
 
@@ -1084,14 +1082,16 @@ This project aims to provide an **open, transparent, affordable** alternative th
 - **MCP Tools**: 21 tools exposed via Model Context Protocol
 - **SDK**: `@controlweave/external-ai-logger` for external AI decision logging
 - **Threat Intel Feeds**: 4 (NVD, CISA KEV, MITRE ATT&CK, AlienVault OTX)
-- **Security**: CNSA Suite 1.0 + 2.0 — HS384 JWTs, SHA-384 hashing, RSA-3072, hybrid ML-DSA-65 PQC, AES-256-GCM PII encryption, HMAC-SHA-384 webhooks, PostgreSQL RLS, Redis rate limiting, bcrypt cost 14, 15-char password policy
+- **Security**: HS384 JWTs, SHA-384 hashing, RSA-3072, hybrid ML-DSA-87 PQC license signing, AES-256-GCM PII encryption, HMAC-SHA-384 webhooks, PostgreSQL RLS, Redis rate limiting, bcrypt cost 14, 15-char password policy
 - **Development Status**: Active
 
 ## 🔒 Security
 
-ControlWeave 4.0 aligns its cryptographic stack with **NSA Commercial National Security Algorithm (CNSA) Suite 1.0 and 2.0**:
+ControlWeave's cryptographic stack:
 
-| Surface | CNSA Algorithm |
+Hybrid license signing: RSA-3072 plus ML-DSA-87, the signature parameter set listed in CNSA 2.0. This is not a claim of CNSA 2.0 compliance or FIPS validation.
+
+| Surface | Algorithm |
 |---|---|
 | JWT session tokens | HMAC-SHA-384 (HS384) |
 | Token / refresh-token hashing | SHA-384 |
@@ -1099,11 +1099,11 @@ ControlWeave 4.0 aligns its cryptographic stack with **NSA Commercial National S
 | Field-level PII encryption | AES-256-GCM |
 | Searchable PII index | HMAC-SHA-384 |
 | License signing — classical | RSA-3072 + SHA-384 |
-| License signing — post-quantum | **ML-DSA-65 (CRYSTALS-Dilithium)** via `@noble/post-quantum` |
+| License signing — post-quantum | **ML-DSA-87** via `@noble/post-quantum` |
 | Passwords | bcrypt cost 14 |
 | WebAuthn / passkeys | ES384 preferred, ES256 fallback (hardware-constrained) |
 
-The hybrid RSA-3072 + ML-DSA-65 license envelope means licenses remain verifiable in a post-quantum world while staying backward-compatible with classical verifiers.
+The hybrid RSA-3072 + ML-DSA-87 license envelope carries both signatures. When a post-quantum public key is configured for the verifying key pair, a license without a valid ML-DSA-87 signature is refused; a plain classical license is accepted only when that pair has no post-quantum key configured.
 
 **Additional security controls:**
 

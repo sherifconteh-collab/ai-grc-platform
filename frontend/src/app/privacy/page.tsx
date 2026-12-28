@@ -175,7 +175,7 @@ export default function PrivacyPage() {
         </div>
       </section>
 
-      {/* ── Post-Quantum Readiness ────────────────────────────────────── */}
+      {/* ── Post-quantum transition ────────────────────────────────────── */}
       <section className="max-w-5xl mx-auto px-6 py-14">
         <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-100 rounded-2xl p-8 flex flex-col sm:flex-row gap-6 items-start">
           <div className="shrink-0">
@@ -184,7 +184,7 @@ export default function PrivacyPage() {
             </svg>
           </div>
           <div>
-            <h2 className="text-xl font-bold text-gray-900 mb-2">Post-Quantum Ready</h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-2">Post-quantum transition</h2>
             <p className="text-gray-600 text-sm leading-relaxed max-w-2xl">
               AES-256-GCM and HMAC-SHA-384 are symmetric algorithms — they are already quantum-resistant.
               Our primary future gap (TLS key exchange, ECDH → ML-KEM per CNSA Suite 2.0) is addressed at

@@ -45,7 +45,8 @@
 - ✅ Threat Intelligence feeds — NVD, CISA KEV, MITRE ATT&CK, AlienVault OTX
 - ✅ Vulnerability Management linked to CMDB assets
 - ✅ SBOM ingestion — CycloneDX / SPDX with vulnerability cross-reference
-- ✅ CNSA Suite 1.0 + 2.0 — HS384 JWTs, SHA-384, RSA-3072, ML-DSA-65 PQC, AES-256-GCM
+- ✅ HS384 JWTs, SHA-384, RSA-3072, ML-DSA-87 PQC license signing, AES-256-GCM
+- Hybrid license signing: RSA-3072 plus ML-DSA-87, the signature parameter set listed in CNSA 2.0. This is not a claim of CNSA 2.0 compliance or FIPS validation.
 - ✅ PostgreSQL Row-Level Security on core tables
 - ✅ Redis distributed rate limiting (Lua atomic; in-memory fallback)
 - ✅ bcrypt cost 14, 15-character minimum password policy
