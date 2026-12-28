@@ -9,6 +9,10 @@
 
 > Changes staged but not yet released to production.
 
+### Changed
+
+- chore(deps): update backend, frontend and desktop dependencies ([#472](https://github.com/sherifconteh-collab/ai-grc-platform/pull/472)) — @sherifconteh-collab
+
 ## [2026.11.0] — 2026-11-30
 
 ### Changed

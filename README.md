@@ -83,7 +83,7 @@ The resulting installer is in `electron/dist/`.
 
 ---
 
-<!-- LAST_UPDATED: 2026-11-29 | PR #448: fix(core): port ControlWeaver community-tier security and correctness fixes -->
+<!-- LAST_UPDATED: 2026-12-28 | PR #472: chore(deps): update backend, frontend and desktop dependencies -->
 
 ## 🎯 What is This?
 
