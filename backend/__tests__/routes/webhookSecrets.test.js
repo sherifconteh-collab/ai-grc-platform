@@ -80,15 +80,17 @@ describe('webhook signing secrets', () => {
 
   test.each([
     ['encrypted', () => encrypt(SECRET)],
-    ['legacy plaintext', () => SECRET]
-  ])('delivery with an %s secret is signed with the plaintext', async (_label, stored) => {
+    ['legacy plaintext', () => SECRET],
+    // Parses as JSON null; must still be treated as a plaintext secret.
+    ['legacy "null"', () => 'null', 'null']
+  ])('delivery with an %s secret is signed with the plaintext', async (_label, stored, secret = SECRET) => {
     pool.query.mockResolvedValue({ rows: [] });
     pool.query.mockResolvedValueOnce({ rows: [delivery(stored())] });
     await processPendingWebhookDeliveries();
     const { headers, body } = safeFetch.mock.calls[0][1];
     for (const alg of ['sha256', 'sha384']) {
       expect(headers[`X-GRC-Signature-${alg.toUpperCase()}`])
-        .toBe(crypto.createHmac(alg, SECRET).update(body).digest('hex'));
+        .toBe(crypto.createHmac(alg, secret).update(body).digest('hex'));
     }
   });
 

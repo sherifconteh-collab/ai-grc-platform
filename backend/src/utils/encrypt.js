@@ -103,7 +103,7 @@ function decrypt(stored) {
     // Not JSON — treat as plain-text legacy value
     return stored;
   }
-  if (!parsed.iv || !parsed.ciphertext || !parsed.tag) {
+  if (!parsed || !parsed.iv || !parsed.ciphertext || !parsed.tag) {
     // Partial or unexpected JSON — return as-is
     return stored;
   }
