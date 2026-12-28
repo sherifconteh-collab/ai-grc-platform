@@ -83,7 +83,7 @@ The resulting installer is in `electron/dist/`.
 
 ---
 
-<!-- LAST_UPDATED: 2026-12-28 | PR #496: fix(security): encrypt webhook signing secrets at rest -->
+<!-- LAST_UPDATED: 2026-12-28 | PR #497: chore(frontend)(deps): Bump the npm-frontend-monthly group across 1 directory with 2 updates -->
 
 ## 🎯 What is This?
 
